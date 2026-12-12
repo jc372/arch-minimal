@@ -1,0 +1,12 @@
+# Re-patch the device tree copy whenever the packaged one changes. 05 runs before Limine's and mkinitcpio's hooks
+# build the boot image from it.
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Target = boot/dtbs/linux-omarchy/qcom/glymur-asus-zenbook-a16-ux3607oa.dtb
+
+[Action]
+Description = Capping the Zenbook A16's SSD link at PCIe Gen3 in the device tree...
+When = PostTransaction
+Exec = /etc/kernel/zenbook-a16-ssd-gen3

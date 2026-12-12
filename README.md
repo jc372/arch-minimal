@@ -37,9 +37,25 @@ On the stick, root logs in automatically and sees how to start the installer:
     bash /root/arch-minimal/install.sh             # the install, asking before each step
     DRY_RUN=1 bash /root/arch-minimal/install.sh   # every question and command, nothing changed
 
-**Not yet on the stick:** Omarchy's early start of the Snapdragon audio and USB-C processor. Without it, some laptops
-run a USB-C stick at USB 2 speed, or only in one plug orientation (`builder/qualcomm/README.md` in omarchy-iso).
-Use a USB-A port where there is one. Adding Omarchy's `qcom_early_startup` hook is next.
+### USB-C on Snapdragon: Omarchy's early startup
+
+The stick's initramfs carries Omarchy's Snapdragon early startup (`files/qcom/`, MIT, from `omacom/omarchy-iso`). It
+starts the processor that reports USB-C plug orientation before looking for the stick, using Omarchy's modules
+and boot options:
+
+- **X2 laptops (Glymur, such as the Zenbook A16):** it attaches to the processor the firmware already runs. No
+  files are needed, so this works on every X2 laptop.
+- **X1 and SC8280XP laptops:** it starts their audio DSP when the files it needs are in linux-firmware. Today that
+  covers the ThinkPad X13s and T14s Gen 6, XPS 13 9345, Yoga Slim 7x and Qualcomm's reference boards. Other laptops
+  keep Omarchy's legacy path. A USB-C stick there may run at USB 2, or only in one plug orientation. Use a USB-A
+  port where there is one.
+- **Anything else** (a VM included): the hook does nothing.
+
+`files/qcom/README.md` says what differs from Omarchy's copies. Omarchy's README for these files explains the
+details, including how to report a slow stick.
+
+The stick also carries the Zenbook A16's device tree with its SSD capped at PCIe Gen3, as the installed system
+does. The SSD freezes at Gen4, and the installer writes to it.
 
 ## Where everything comes from
 
@@ -75,7 +91,7 @@ Any Snapdragon laptop `linux-omarchy` has a device tree for boots with Omarchy's
 
 | Laptop | Settings | Tested |
 |---|---|---|
-| ASUS Zenbook A16 (UX3607OA) | `models/asus-zenbook-a16` | 2026-12-10, as a plain Arch next to Omarchy |
+| ASUS Zenbook A16 (UX3607OA) | `models/asus-zenbook-a16` (with the SSD Gen3 cap) | 2026-12-10, as a plain Arch next to Omarchy |
 
 ## Tests
 

@@ -3,4 +3,5 @@ asus-zenbook-a16-firmware   # DSP firmware and Wi-Fi board data
 asus-zenbook-a16-audio      # speaker tuning
 asus-zenbook-a16-support    # camera, sleep and power rules not yet upstream
 alsa-ucm-conf               # Omarchy's build, with the A16's sound profiles
+dtc                         # fdtput, for the SSD Gen3 cap in the device tree
 plymouth                    # draws the passphrase prompt (the text console freezes on this panel)

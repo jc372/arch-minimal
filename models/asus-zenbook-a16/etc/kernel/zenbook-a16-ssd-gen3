@@ -1,0 +1,23 @@
+#!/bin/bash
+# Writes a copy of the Zenbook A16's device tree with the SSD's PCIe link capped at Gen3, for the boot image
+# (/etc/kernel/uki.conf DeviceTree=). At Gen4 the SSD freezes (A16Build/Omarchy notes, 2026-12-07). The PCIe driver
+# reads max-link-speed each time it brings the link up, at boot and after resume, so the cap holds across sleep.
+# Run by 05-zenbook-a16-ssd-gen3.hook whenever linux-omarchy-dtbs changes, before the boot image is rebuilt.
+# The live stick's build runs it too, with a source and output path:  zenbook-a16-ssd-gen3 [SOURCE OUTPUT]
+set -euo pipefail
+src=${1:-/boot/dtbs/linux-omarchy/qcom/glymur-asus-zenbook-a16-ux3607oa.dtb}
+out=${2:-/etc/kernel/zenbook-a16-ssd-gen3.dtb}
+node=/soc@0/pcie@1b40000   # the SSD's controller: 0005:00:00.0, compatible qcom,glymur-pcie
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+cp "$src" "$tmp"
+# If the tree changed shape, still write it unpatched: the boot image must always get a device tree.
+if [[ $(fdtget -t s "$tmp" "$node" compatible 2>/dev/null) == qcom,glymur-pcie* ]] \
+   && fdtput -t u "$tmp" "$node" max-link-speed 3 \
+   && [[ $(fdtget -t u "$tmp" "$node" max-link-speed) == 3 ]]; then
+  echo "zenbook-a16-ssd-gen3: wrote $out (SSD link capped at PCIe Gen3)"
+else
+  cp "$src" "$tmp"
+  echo "zenbook-a16-ssd-gen3: WARNING: could not cap $node; wrote the packaged tree unchanged" >&2
+fi
+install -m 644 "$tmp" "$out"

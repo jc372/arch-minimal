@@ -129,6 +129,9 @@ esac
 sed -e "s|@CHANNEL@|$CHANNEL|" "$here/pacman.conf" >"$WORK/pacman.conf"
 say "Server = $MIRROR" >"$WORK/mirrorlist"
 sed -i "s|@MIRRORLIST@|$WORK/mirrorlist|" "$WORK/pacman.conf"
+# pacman doesn't put --root in front of its hook folder: without this line the install would run the stick's hooks,
+# and not the new system's own (a laptop's device-tree fix, for one), which run on every later update.
+sed -i "s|^\[options\]|[options]\nHookDir = $TARGET/etc/pacman.d/hooks/|" "$WORK/pacman.conf"
 say ""
 say "  The new system's /etc/pacman.conf repos, in the order pacman searches them:"
 grep -E '^\[|^Server|^Include' "$WORK/pacman.conf" | grep -v '^\[options\]' | sed 's/^/    /'
@@ -378,7 +381,7 @@ pause
 step "9. Download and install the packages"
 run pacstrap -C "$WORK/pacman.conf" -K "$TARGET" "${ALL[@]}"
 write "$TARGET/etc/pacman.d/mirrorlist" <<<"Server = $MIRROR"
-write "$TARGET/etc/pacman.conf" < <(sed "s|$WORK/mirrorlist|/etc/pacman.d/mirrorlist|" "$WORK/pacman.conf")
+write "$TARGET/etc/pacman.conf" < <(sed -e "s|$WORK/mirrorlist|/etc/pacman.d/mirrorlist|" -e '/^HookDir = /d' "$WORK/pacman.conf")
 
 # ── 10. Settings inside the new system ─────────────────────────────────────────────────────────────────────────
 
