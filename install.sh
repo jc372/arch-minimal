@@ -39,6 +39,7 @@ PACKAGES=(
   mkinitcpio systemd-ukify limine limine-mkinitcpio-hook efibootmgr
   btrfs-progs dosfstools cryptsetup
   networkmanager sudo nano man-db
+  zram-generator                                        # compressed swap in memory
 )
 
 # The desktop: a lean KDE Plasma, the set the Zenbook A16 runs. No apps beyond a terminal, a file manager and a
@@ -51,6 +52,7 @@ DESKTOP=(
   bluez bluez-utils power-profiles-daemon                                         # Bluetooth, power modes
   noto-fonts noto-fonts-cjk-vf noto-fonts-emoji                                   # fonts for every script
   konsole dolphin chromium                                                        # terminal, files, browser
+  qt6-declarative python polkit                                                   # what Apps & Helpers needs
 )
 
 # ── helpers ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -187,6 +189,58 @@ else
   say "  Not a Snapdragon laptop (a VM, or a board with its own firmware tables): no device tree is added."
 fi
 
+# Snapdragon: the fixes every Snapdragon laptop gets on Omarchy (files/snapdragon), and this laptop's firmware.
+# Its device tree names the signed firmware its DSPs and GPU load. linux-firmware has some; Omarchy packages the rest
+# per laptop, each package saying which folder it fills (it "provides" qcom-firmware-<folder>). Nothing is copied
+# from Windows.
+SNAPDRAGON_PACKAGES=()
+SOC=other
+ADSP_NOFW=no
+if [[ $SNAPDRAGON == yes ]]; then
+  compatible=$(tr '\0' ' ' </sys/firmware/devicetree/base/compatible)
+  [[ $compatible =~ qcom,(x1e80100|x1p42100) ]] && SOC=x1
+  [[ $compatible =~ qcom,(glymur|mahua|kalambo) ]] && SOC=x2
+  SNAPDRAGON_PACKAGES=(vulkan-freedreno)   # Vulkan for the Adreno GPU
+  # The public repos come first (pacman.conf), but the X2's sound profiles (A16, A14, Slim 7x) are only in Omarchy's
+  # build of alsa-ucm-conf, upstream's newer code. Asked for by repo; later updates come from whichever is newer.
+  [[ $SOC == x2 ]] && SNAPDRAGON_PACKAGES+=(omarchy/alsa-ucm-conf)
+  have_firmware() {
+    local f; for f in /usr/lib/firmware{/updates,}/"$1"{,.zst,.xz}; do [[ -e $f ]] && return 0; done; return 1; }
+  missing=()
+  while IFS= read -r -d '' node; do
+    status=$(tr -d '\0' 2>/dev/null <"$(dirname "$node")/status" || echo okay)
+    [[ $status == ok* ]] || continue
+    while IFS= read -r -d '' name; do
+      [[ -n $name ]] && ! have_firmware "$name" && missing+=("$name")
+    done <"$node"
+  done < <(find /sys/firmware/devicetree/base -name firmware-name -print0 2>/dev/null)
+  unresolved=()
+  for folder in $(printf '%s\n' "${missing[@]}" | sed 's|/[^/]*$||' | sort -u); do
+    want="qcom-firmware-${folder#qcom/}"; want=${want//\//-}; want=${want,,}
+    if package=$(plan_pacman -Sp --print-format '%n' "$want" 2>/dev/null | tail -1) && [[ -n $package ]]; then
+      SNAPDRAGON_PACKAGES+=("$package")
+      # The same laptop's audio tuning, sensors and support packages, when Omarchy has them.
+      for extra in audio support sensors; do
+        sibling=${package%-firmware}-$extra
+        plan_pacman -Sp "$sibling" >/dev/null 2>&1 && SNAPDRAGON_PACKAGES+=("$sibling")
+      done
+    else
+      unresolved+=("$folder")
+    fi
+  done
+  mapfile -t SNAPDRAGON_PACKAGES < <(printf '%s\n' "${SNAPDRAGON_PACKAGES[@]}" | grep -vxF -f <(printf '%s\n' "${MODEL_PACKAGES[@]}" "") | awk '!seen[$0]++')
+  say "  Snapdragon chip family: $SOC"
+  say "  Firmware the device tree names that linux-firmware doesn't have: ${#missing[@]} files"
+  say "  Snapdragon packages: ${SNAPDRAGON_PACKAGES[*]}"
+  if (( ${#unresolved[@]} )); then
+    say "  No package has firmware for: ${unresolved[*]}"
+    if printf '%s\n' "${missing[@]}" | grep -q adsp; then
+      ADSP_NOFW=yes
+      say "  Its audio DSP firmware is among them, so the DSP driver stays off (sound and battery readings need it)."
+    fi
+  fi
+fi
+
 # ── 5. Where to install: unallocated space only ────────────────────────────────────────────────────────────────
 
 step "5. Where to install: unallocated space only"
@@ -245,16 +299,17 @@ ask TIMEZONE "Time zone" "$(timedatectl show -p Timezone --value 2>/dev/null || 
 # ── 6. The plan ────────────────────────────────────────────────────────────────────────────────────────────────
 
 step "6. The plan: every package, and where it comes from"
-ALL=("${PACKAGES[@]}" "${MODEL_PACKAGES[@]}" "${DESKTOP[@]}")
+ALL=("${PACKAGES[@]}" "${MODEL_PACKAGES[@]}" "${SNAPDRAGON_PACKAGES[@]}" "${DESKTOP[@]}")
 # A text console can't scroll back, so this page fits one screen: what was asked for, then counts. The full list is
 # one keypress away, and always goes into the log.
 FULL_LIST=$(plan_pacman -Sp --print-format '%r/%n %v' "${ALL[@]}" | sort | column -t)
 total=$(wc -l <<<"$FULL_LIST")
 from_omarchy=$(grep -c '^omarchy/' <<<"$FULL_LIST" || true)
 download=$(plan_pacman -Sp --print-format '%s' "${ALL[@]}" | awk '{t += $1} END {printf "%d", t / 1048576}')
-BASE=("${PACKAGES[@]}" "${MODEL_PACKAGES[@]}")
+BASE=("${PACKAGES[@]}" "${MODEL_PACKAGES[@]}" "${SNAPDRAGON_PACKAGES[@]}")
 say "  The system, $(wc -w <<<"${BASE[*]}") packages (repo/package version):"
-plan_pacman -Sp --print-format '%r/%n %v' "${BASE[@]}" | grep -E "/($(IFS='|'; echo "${BASE[*]}")) " | sort \
+BASE_NAMES=("${BASE[@]##*/}")
+plan_pacman -Sp --print-format '%r/%n %v' "${BASE[@]}" | grep -E "/($(IFS='|'; echo "${BASE_NAMES[*]}")) " | sort \
   | awk '{printf "%-34s %-22s\n", $1, $2}' | pr -2 -t -w 116 | expand | sed 's/^/    /'
 say "  The desktop, KDE Plasma, ${#DESKTOP[@]} packages:"
 printf '%s ' "${DESKTOP[@]}" | fold -s -w 110 | sed 's/^/    /'; say ""
@@ -262,18 +317,24 @@ cached=$(plan_pacman -Sp --print-format '%s' "${ALL[@]}" | grep -cx 0 || true)
 say "  With what they need: $total packages, $from_omarchy from [omarchy] and $((total - from_omarchy)) from Arch Linux ARM."
 say "  $cached of them are already on this stick, the same signed files, so about $download MiB is downloaded."
 say "  pacman checks every package's signature either way."
+# Public first: [omarchy] supplies only what Arch Linux ARM doesn't package, plus alsa-ucm-conf on X2 (asked by name).
+say "  From [omarchy], because Arch Linux ARM doesn't package them (or, alsa-ucm-conf, lacks the X2 sound profiles):"
+grep '^omarchy/' <<<"$FULL_LIST" | awk '{sub("^omarchy/", ""); printf "%s ", $1}' | fold -s -w 110 | sed 's/^/    /'; say ""
+# Apps & Helpers, the app that opens at the first login, comes on the stick (packages/), built from its source.
+APP_PACKAGES=()
+for package in "$here"/packages/arch-apps-*.pkg.tar.zst; do [[ -f $package ]] && APP_PACKAGES+=("$package"); done
+if (( ${#APP_PACKAGES[@]} )); then
+  say "  Then from this stick: $(basename "${APP_PACKAGES[0]}"), Apps & Helpers. It opens once at the first login to"
+  say "  add apps; built from github.com/jc372/arch-apps, not signed by a repo (its checksum is shown when it goes in)."
+fi
 printf '%s\n' "  The full list:" "$FULL_LIST" >>"$LOG"
 ask READ_LIST "Read the full list of $total packages first? (q to come back)" no
 [[ $READ_LIST == yes ]] && less -FX <<<"$FULL_LIST"
 say ""
-# Packages both have: Omarchy's build wins, because [omarchy] is listed first.
+# Packages both publish: Arch Linux ARM's build is used, because its repos are listed first.
 both=$(comm -12 <(plan_pacman -Sl omarchy | awk '{print $2}' | sort) <(plan_pacman -Sl core extra alarm | awk '{print $2}' | sort))
-installing=$(plan_pacman -Sp --print-format '%n' "${ALL[@]}" | sort)
-say "  In this install, Omarchy's build replaces Arch Linux ARM's for:"
-comm -12 <(echo "$both") <(echo "$installing") | sed 's/^/    /'
-say "  If you install them later, Omarchy's build is also used for $(wc -l <<<"$both") packages in all, such as:"
-grep -v -- '-i18n-' <<<"$both" | comm -23 - <(echo "$installing") | paste -sd' ' | fold -s -w 100 | sed 's/^/    /'
-say "    and $(grep -c -- '-i18n-' <<<"$both" || true) language packs (firefox-i18n-...)."
+say "  $(wc -l <<<"$both") packages are in both Arch Linux ARM and [omarchy] (Chromium, Firefox, expat...): this system"
+say "  takes Arch Linux ARM's build of them, now and in later installs$([[ " ${ALL[*]} " == *" omarchy/alsa-ucm-conf "* ]] && echo ", except alsa-ucm-conf as above")."
 say ""
 say "  $DISK now (all of this stays as it is):"
 lsblk -o NAME,SIZE,FSTYPE,PARTLABEL "$DISK" | sed 's/^/    /'
@@ -409,6 +470,23 @@ elif [[ $SNAPDRAGON == yes ]]; then
   run install -Dm755 "$here/files/arch-minimal-uki-conf" "$TARGET/usr/local/bin/arch-minimal-uki-conf"
   run install -Dm644 "$here/files/05-arch-minimal-uki-conf.hook" "$TARGET/etc/pacman.d/hooks/05-arch-minimal-uki-conf.hook"
 fi
+write "$TARGET/etc/systemd/zram-generator.conf" <"$here/files/zram-generator.conf"
+if [[ $SNAPDRAGON == yes ]]; then
+  say "  Snapdragon fixes, from Omarchy's setup for every Snapdragon laptop (files/snapdragon):"
+  sd=$here/files/snapdragon
+  write "$TARGET/etc/mkinitcpio.conf.d/20-snapdragon-platform.conf" <"$sd/20-snapdragon-platform.conf"
+  [[ $SOC == x1 ]] && write "$TARGET/etc/mkinitcpio.conf.d/21-snapdragon-display.conf" <"$sd/21-snapdragon-x1-display.conf"
+  [[ $SOC == x2 ]] && write "$TARGET/etc/mkinitcpio.conf.d/21-snapdragon-display.conf" <"$sd/21-snapdragon-x2-display.conf"
+  write "$TARGET/etc/systemd/system.conf.d/60-snapdragon-reboot-watchdog.conf" <"$sd/60-snapdragon-reboot-watchdog.conf"
+  write "$TARGET/etc/skel/.config/chromium-flags.conf" <"$sd/chromium-flags.conf"
+  [[ $ADSP_NOFW == yes ]] && write "$TARGET/etc/modprobe.d/snapdragon-adsp-nofw.conf" <"$sd/snapdragon-adsp-nofw.conf"
+  # Keep display and I/O resources on until their drivers load; no pointer authentication; don't wait for a TPM
+  # these laptops don't expose; translate device memory access (Omarchy's kernel-params.sh).
+  write "$TARGET/etc/limine-entry-tool.d/05-snapdragon.conf" <<'EOF'
+# Written by arch-minimal's install.sh: Omarchy's kernel options for Snapdragon laptops (kernel-params.sh).
+KERNEL_CMDLINE[default]+=" clk_ignore_unused pd_ignore_unused arm64.nopauth systemd.tpm2_wait=0 iommu.passthrough=0"
+EOF
+fi
 write "$TARGET/etc/hostname" <<<"$NEW_HOSTNAME"
 write "$TARGET/etc/vconsole.conf" <<<"KEYMAP=us"
 pause
@@ -416,6 +494,13 @@ pause
 step "9. Download and install the packages"
 # -c: use packages already on the stick (pacman verifies their signatures like downloaded ones).
 run pacstrap -c -C "$WORK/pacman.conf" -K "$TARGET" "${ALL[@]}"
+# Apps & Helpers, from the stick: it opens at the first login to add apps. Built from github.com/jc372/arch-apps by
+# tools/build-arch-apps.sh; not from a signed repo, so its file name and checksum are shown here first.
+for package in "${APP_PACKAGES[@]}"; do
+  say "  $(basename "$package")  sha256 $(sha256sum "$package" | cut -c1-16)…"
+  run pacman --config "$WORK/pacman.conf" --root "$TARGET" --cachedir "$TARGET/var/cache/pacman/pkg" \
+    --noconfirm --needed -U "$package"
+done
 write "$TARGET/etc/pacman.d/mirrorlist" <<<"Server = $MIRROR"
 write "$TARGET/etc/pacman.conf" < <(sed -e "s|$WORK/mirrorlist|/etc/pacman.d/mirrorlist|" -e '/^HookDir = /d' "$WORK/pacman.conf")
 

@@ -101,6 +101,9 @@ PROFILE
 EOF
 as_root mkdir -p "$ROOT/root/arch-minimal"
 tar -C "$here" --exclude=./build --exclude=./.git -cf - . | as_root tar -C "$ROOT/root/arch-minimal" -xf -
+# The Apps & Helpers package the installer adds to the new system (tools/build-arch-apps.sh made it).
+"$here/tools/build-arch-apps.sh" >/dev/null 2>"$here/build/arch-apps-build.log"
+as_root install -Dm644 -t "$ROOT/root/arch-minimal/packages" "$here"/build/packages/arch-apps-*.pkg.tar.zst
 
 step "Boot image"
 # The device trees the boot image carries: Omarchy's live list (omarchy-iso builder/qualcomm/live-uki.sh). systemd-stub

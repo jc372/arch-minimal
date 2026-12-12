@@ -140,7 +140,7 @@ def install():
         vm.answer(r"Password:", PASSWORD, timeout=60)
         vm.expect(r"\$ ", timeout=60)
         vm.send("sudo -S true\r"); vm.answer(r"password for tester", PASSWORD, timeout=60)
-        vm.send("sudo sha256sum /dev/nvme0n1p1 | cut -c1-16; findmnt -lno TARGET,SOURCE | grep -E 'nvme0n1p1|efi|boot'; echo ---; uname -r; findmnt -no SOURCE,FSTYPE /; systemctl is-system-running; echo login screen: $(systemctl is-active sddm); pacman -Q plasma-desktop chromium; lsblk -o NAME,SIZE,PARTLABEL,FSTYPE; echo CHECKS-$((6*7))\r")
+        vm.send("sudo sha256sum /dev/nvme0n1p1 | cut -c1-16; findmnt -lno TARGET,SOURCE | grep -E 'nvme0n1p1|efi|boot'; echo ---; uname -r; findmnt -no SOURCE,FSTYPE /; systemctl is-system-running; echo login screen: $(systemctl is-active sddm); pacman -Q plasma-desktop chromium arch-apps; ls /etc/xdg/autostart/ | grep arch-apps; echo swap: $(swapon --noheadings --show=NAME,TYPE); arch-apps list | head -3; lsblk -o NAME,SIZE,PARTLABEL,FSTYPE; echo CHECKS-$((6*7))\r")
         found = vm.expect(r"(?s)([0-9a-f]{16}\s.*?)CHECKS-42\s", timeout=60)
         print("first boot, as the new system sees itself:\n" + "\n".join("  " + line for line in found.group(1).strip().splitlines()), flush=True)
         vm.expect(r"\$ ", timeout=60)

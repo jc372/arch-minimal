@@ -16,6 +16,19 @@ commands=$(mktemp)
   echo "sif /root/arch-minimal/$file uid 0"
   echo "sif /root/arch-minimal/$file gid 0"
 done >"$commands"
+# The Apps & Helpers package, as build-image.sh puts it on the stick.
+"$here/tools/build-arch-apps.sh" >/dev/null 2>"$here/build/arch-apps-build.log"
+{
+  echo "mkdir /root/arch-minimal/packages"
+  for old in $(debugfs -R "ls -p /root/arch-minimal/packages" "$part" 2>/dev/null | awk -F/ '$6 ~ /pkg.tar/ {print $6}'); do
+    echo "rm /root/arch-minimal/packages/$old"
+  done
+  for file in "$here"/build/packages/arch-apps-*.pkg.tar.zst; do
+    echo "write $file /root/arch-minimal/packages/$(basename "$file")"
+    echo "sif /root/arch-minimal/packages/$(basename "$file") uid 0"
+    echo "sif /root/arch-minimal/packages/$(basename "$file") gid 0"
+  done
+} >>"$commands"
 debugfs -w -f "$commands" "$part" >/dev/null 2>&1 || true
 debugfs -R "cat /root/arch-minimal/install.sh" "$part" 2>/dev/null | cmp -s - "$here/install.sh" || { echo "update-image: install.sh didn't go in" >&2; exit 1; }
 dd if="$part" of="$image" bs=512 seek="$start" conv=notrunc,sparse status=none

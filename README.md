@@ -77,10 +77,15 @@ You choose two sources during the install, and the script shows when each was la
 ### Which build wins, and update order
 
 pacman searches repos in the order `pacman.conf` lists them and takes a package from the first one that has it.
-`[omarchy]` is first, as on Omarchy itself, because laptops need its builds of `alsa-ucm-conf` and firmware. So
-whenever Omarchy also publishes a package, its build is the one you get. In a minimal install that's `alsa-ucm-conf`
-and `expat`. Later it would also apply to Chromium, Firefox and about 120 others. Step 6 of the install lists them
-from the live repos.
+Arch Linux ARM's public repos come first, so whenever both publish a package (Chromium, Firefox, expat...), you get
+Arch Linux ARM's build. `[omarchy]` is last and supplies what only Omarchy packages: the Snapdragon kernel
+(`linux-omarchy`), laptop firmware and audio packages, `systemd-stub-omarchy`, Limine's tools, and apps such as
+Sunshine and Steam for ARM. Step 6 of the install lists every package that comes from it.
+
+One exception: on Snapdragon X2 laptops the install asks for `omarchy/alsa-ucm-conf` by name. It's upstream's newer
+code, with the X2 sound profiles (Zenbook A16 and A14, Yoga Slim 7x) that Arch Linux ARM's release doesn't have yet.
+Updates then keep the newer of the two: `pacman -Syu` takes Arch Linux ARM's once its version passes Omarchy's (until
+then it says the local copy is newer, which is expected).
 
 `sudo pacman -Syu` updates everything together. There's no separate kernel or firmware update. Partial updates
 (`pacman -Sy` then installing one package) aren't supported on Arch.
@@ -93,6 +98,34 @@ Any Snapdragon laptop `linux-omarchy` has a device tree for boots with Omarchy's
 | Laptop | Settings | Tested |
 |---|---|---|
 | ASUS Zenbook A16 (UX3607OA) | `models/asus-zenbook-a16` (with the SSD Gen3 cap) | 2026-12-10, as a plain Arch next to Omarchy |
+
+### What every Snapdragon laptop gets
+
+These come from Omarchy's own setup (`install/hardware/qualcomm/`, MIT); the files are in `files/snapdragon`, and
+the installer shows each one before writing it.
+
+- **Firmware packages, read from the device tree.** The live system's device tree names the signed firmware each
+  DSP loads. What linux-firmware lacks is looked up in [omarchy], whose laptop packages each provide
+  `qcom-firmware-<folder>` (the A16's is `asus-zenbook-a16-firmware`), with the same laptop's `-audio`, `-support`
+  and `-sensors` packages. Nothing is copied from Windows. If no package has the audio DSP's firmware, its driver
+  is turned off, as Omarchy does.
+- `vulkan-freedreno` (Vulkan on the Adreno GPU).
+- Initramfs modules for the platform, and the X1's or X2's display drivers and GPU microcode, so the disk-unlock
+  screen shows on the built-in panel.
+- Kernel options: `clk_ignore_unused pd_ignore_unused arm64.nopauth systemd.tpm2_wait=0 iommu.passthrough=0`.
+- No shutdown watchdog (Snapdragon's can't count that long, so every shutdown printed an error).
+- Chromium draws with OpenGL ES, decodes video on the Snapdragon video chip and finds the cameras through PipeWire
+  (`/etc/skel/.config/chromium-flags.conf`).
+
+Every install also gets compressed swap in memory (`zram-generator`, Omarchy's sizing). Not carried over from
+Omarchy: hibernation (X1 only, and involved), the NPU's device rule and the power-profile floor.
+
+## After the first login: Apps & Helpers
+
+The stick carries the [arch-apps](https://github.com/jc372/arch-apps) package (`tools/build-arch-apps.sh` builds it
+from a checkout next to this one), and the installer adds it to the new system. At the first login it opens once,
+to add apps (Steam, Sunshine, Tailscale, editors, browsers...), the way other distributions' welcome apps do. Each
+item shows the exact commands before they run.
 
 ## Tests
 
