@@ -23,10 +23,10 @@ class VM:
         if live:   # a fresh firmware store for each install, kept for the boot that follows
             shutil.copy("/usr/share/edk2/aarch64/QEMU_VARS.fd", vars_file)
         command = ["qemu-system-aarch64", "-machine", "virt,gic-version=3", "-accel", "kvm", "-cpu", "host",
-                   "-smp", "4", "-m", "4G", "-nographic",
+                   "-smp", "4", "-m", "4G", "-serial", "stdio", "-monitor", "none",
                    "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={FIRMWARE}",
                    "-drive", f"if=pflash,unit=1,format=raw,file={vars_file}",
-                   "-device", "qemu-xhci", "-nic", "user,model=virtio-net-pci"]
+                   "-device", "qemu-xhci", "-device", "ramfb", "-display", "none", "-nic", "user,model=virtio-net-pci"]
         if live:
             command += ["-drive", f"if=none,id=live,format=raw,snapshot=on,file={os.path.join(HERE, 'build', image)}",
                         "-device", "usb-storage,drive=live,bootindex=0"]
@@ -111,7 +111,8 @@ def install():
         vm.answer(r"Computer name \[arch\]", "testbox")
         vm.answer(r"Your user name \[user\]", "tester")
         vm.answer(r"Time zone \[", "UTC")
-        vm.answer(r"Type INSTALL", "INSTALL", timeout=300)
+        vm.answer(r"Read the full list of \d+ packages first\?.*\[no\]", "", timeout=300)
+        vm.answer(r"Type INSTALL", "INSTALL", timeout=120)
         vm.expect(r"Every existing partition is unchanged", timeout=120)
         vm.answer(r"Are you sure\? \(Type 'yes' in capital letters\)", "YES")
         vm.answer(r"Enter passphrase for", PASSPHRASE)
@@ -139,7 +140,7 @@ def install():
         vm.answer(r"Password:", PASSWORD, timeout=60)
         vm.expect(r"\$ ", timeout=60)
         vm.send("sudo -S true\r"); vm.answer(r"password for tester", PASSWORD, timeout=60)
-        vm.send("sudo sha256sum /dev/nvme0n1p1 | cut -c1-16; findmnt -lno TARGET,SOURCE | grep -E 'nvme0n1p1|efi|boot'; echo ---; uname -r; findmnt -no SOURCE,FSTYPE /; systemctl is-system-running; lsblk -o NAME,SIZE,PARTLABEL,FSTYPE; echo CHECKS-$((6*7))\r")
+        vm.send("sudo sha256sum /dev/nvme0n1p1 | cut -c1-16; findmnt -lno TARGET,SOURCE | grep -E 'nvme0n1p1|efi|boot'; echo ---; uname -r; findmnt -no SOURCE,FSTYPE /; systemctl is-system-running; echo login screen: $(systemctl is-active sddm); pacman -Q plasma-desktop chromium; lsblk -o NAME,SIZE,PARTLABEL,FSTYPE; echo CHECKS-$((6*7))\r")
         found = vm.expect(r"(?s)([0-9a-f]{16}\s.*?)CHECKS-42\s", timeout=60)
         print("first boot, as the new system sees itself:\n" + "\n".join("  " + line for line in found.group(1).strip().splitlines()), flush=True)
         vm.expect(r"\$ ", timeout=60)

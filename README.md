@@ -4,8 +4,9 @@ A plain-text installer for a minimal Arch Linux ARM on Snapdragon laptops, next 
 that you can read top to bottom: it says what it is about to do, prints every command before running it, and keeps a
 log.
 
-You get the base system, the laptop's kernel, device trees and firmware, the Limine bootloader, NetworkManager, sudo
-and one user. No desktop: other tools add that later.
+You get the base system, the laptop's kernel, device trees and firmware, the Limine bootloader, NetworkManager, sudo,
+one user, and a lean KDE Plasma desktop (the set the Zenbook A16 runs: Plasma, its login screen, sound, Bluetooth,
+a terminal, a file manager and Chromium). Apps come afterwards, from the desktop.
 
 ## Your disk: unallocated space only
 

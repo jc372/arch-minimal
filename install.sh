@@ -1,11 +1,12 @@
 #!/bin/bash
-# arch-minimal: install a minimal Arch Linux ARM on a Snapdragon laptop, in plain text, one step at a time.
+# arch-minimal: install Arch Linux ARM with a lean KDE Plasma desktop on a Snapdragon laptop, one step at a time.
 #
 # Where: only into unallocated space. Existing partitions (Windows, recovery, other systems) are never changed,
 # and if there isn't enough unallocated space it stops before changing anything.
 #
 # What you get: the base system, the kernel, device trees and firmware for your laptop, the Limine bootloader,
-# NetworkManager, sudo and one user. No desktop. Everything is downloaded during the install.
+# NetworkManager, sudo and one user, and a lean KDE Plasma desktop. Apps come later, from the desktop.
+# Packages already on the stick are used from there (the same signed files); the rest is downloaded.
 #
 # Where it comes from (each step prints this again before it is used):
 #   [omarchy]              kernel (linux-omarchy), device trees, Snapdragon firmware, laptop support packages
@@ -38,6 +39,18 @@ PACKAGES=(
   mkinitcpio systemd-ukify limine limine-mkinitcpio-hook efibootmgr
   btrfs-progs dosfstools cryptsetup
   networkmanager sudo nano man-db
+)
+
+# The desktop: a lean KDE Plasma, the set the Zenbook A16 runs. No apps beyond a terminal, a file manager and a
+# browser; those come later, from the desktop. (chromium comes from [omarchy], whose build can use Snapdragon's
+# video decoder.)
+DESKTOP=(
+  plasma-desktop sddm sddm-kcm plasma-nm plasma-pa powerdevil bluedevil kscreen   # desktop, login, settings
+  kde-gtk-config breeze-gtk xdg-desktop-portal-kde xdg-user-dirs                  # GTK apps and portals
+  pipewire pipewire-alsa pipewire-pulse pipewire-jack pipewire-libcamera wireplumber  # sound and cameras
+  bluez bluez-utils power-profiles-daemon                                         # Bluetooth, power modes
+  noto-fonts noto-fonts-cjk-vf noto-fonts-emoji                                   # fonts for every script
+  konsole dolphin chromium                                                        # terminal, files, browser
 )
 
 # ── helpers ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -89,7 +102,14 @@ step "2. Checks"
 say "  aarch64: yes"
 [[ -d /sys/firmware/efi ]] || die "not started in UEFI mode"
 say "  UEFI: yes"
-if ! curl -fsS -o /dev/null --max-time 10 https://pkgs.omarchy.org/; then
+# Right after the stick starts, the network may still be coming up: wait up to 30 seconds for it.
+online() { curl -fsS -o /dev/null --max-time 10 https://pkgs.omarchy.org/ 2>/dev/null; }
+if ! online; then
+  printf '  Waiting for the network'
+  for _ in {1..10}; do sleep 3; printf '.'; online && break; done
+  echo
+fi
+if ! online; then
   say "  No network. Connect first, then run this again:"
   say "    nmtui                 (menus)   or   nmcli device wifi connect NAME --ask"
   die "no network"
@@ -225,12 +245,26 @@ ask TIMEZONE "Time zone" "$(timedatectl show -p Timezone --value 2>/dev/null || 
 # ── 6. The plan ────────────────────────────────────────────────────────────────────────────────────────────────
 
 step "6. The plan: every package, and where it comes from"
-ALL=("${PACKAGES[@]}" "${MODEL_PACKAGES[@]}")
-say "  repo/package version (with everything they need):"
-plan_pacman -Sp --print-format '%r/%n %v' "${ALL[@]}" | sort | column -t | sed 's/^/    /'
-total=$(plan_pacman -Sp --print-format '%n' "${ALL[@]}" | wc -l)
-from_omarchy=$(plan_pacman -Sp --print-format '%r' "${ALL[@]}" | grep -c '^omarchy$' || true)
-say "  $total packages: $from_omarchy from [omarchy], $((total - from_omarchy)) from Arch Linux ARM."
+ALL=("${PACKAGES[@]}" "${MODEL_PACKAGES[@]}" "${DESKTOP[@]}")
+# A text console can't scroll back, so this page fits one screen: what was asked for, then counts. The full list is
+# one keypress away, and always goes into the log.
+FULL_LIST=$(plan_pacman -Sp --print-format '%r/%n %v' "${ALL[@]}" | sort | column -t)
+total=$(wc -l <<<"$FULL_LIST")
+from_omarchy=$(grep -c '^omarchy/' <<<"$FULL_LIST" || true)
+download=$(plan_pacman -Sp --print-format '%s' "${ALL[@]}" | awk '{t += $1} END {printf "%d", t / 1048576}')
+BASE=("${PACKAGES[@]}" "${MODEL_PACKAGES[@]}")
+say "  The system, $(wc -w <<<"${BASE[*]}") packages (repo/package version):"
+plan_pacman -Sp --print-format '%r/%n %v' "${BASE[@]}" | grep -E "/($(IFS='|'; echo "${BASE[*]}")) " | sort \
+  | awk '{printf "%-34s %-22s\n", $1, $2}' | pr -2 -t -w 116 | expand | sed 's/^/    /'
+say "  The desktop, KDE Plasma, ${#DESKTOP[@]} packages:"
+printf '%s ' "${DESKTOP[@]}" | fold -s -w 110 | sed 's/^/    /'; say ""
+cached=$(plan_pacman -Sp --print-format '%s' "${ALL[@]}" | grep -cx 0 || true)
+say "  With what they need: $total packages, $from_omarchy from [omarchy] and $((total - from_omarchy)) from Arch Linux ARM."
+say "  $cached of them are already on this stick, the same signed files, so about $download MiB is downloaded."
+say "  pacman checks every package's signature either way."
+printf '%s\n' "  The full list:" "$FULL_LIST" >>"$LOG"
+ask READ_LIST "Read the full list of $total packages first? (q to come back)" no
+[[ $READ_LIST == yes ]] && less -FX <<<"$FULL_LIST"
 say ""
 # Packages both have: Omarchy's build wins, because [omarchy] is listed first.
 both=$(comm -12 <(plan_pacman -Sl omarchy | awk '{print $2}' | sort) <(plan_pacman -Sl core extra alarm | awk '{print $2}' | sort))
@@ -246,7 +280,8 @@ lsblk -o NAME,SIZE,FSTYPE,PARTLABEL "$DISK" | sed 's/^/    /'
 say "  Added in its unallocated space:"
 say "    ARCH_EFI   $(( EFI_SECTORS * SECTOR / 1024**3 )) GiB  new EFI partition (FAT32): Limine and the boot images. Windows' EFI partition is not touched."
 say "    ARCH_ROOT  $(( ROOT_SECTORS * SECTOR / 1024**3 )) GiB  $([[ $ENCRYPT == yes ]] && echo 'LUKS2 encrypted, then ')btrfs: subvolumes @ (/), @home, @log, @pkg"
-say "  The firmware gets a boot entry named \"Arch Linux\", added last: whatever starts first today still does."
+say "  The firmware gets a boot entry named \"Arch Linux\", added last: whatever starts first today still does,"
+say "  and the setting LoaderFeatures, so the boot image never writes to Windows' EFI partition (step 11 explains)."
 read -rp "  Type INSTALL to add the partitions and install: " answer
 [[ $answer == INSTALL ]] || die "stopped; nothing was changed"
 
@@ -379,7 +414,8 @@ write "$TARGET/etc/vconsole.conf" <<<"KEYMAP=us"
 pause
 
 step "9. Download and install the packages"
-run pacstrap -C "$WORK/pacman.conf" -K "$TARGET" "${ALL[@]}"
+# -c: use packages already on the stick (pacman verifies their signatures like downloaded ones).
+run pacstrap -c -C "$WORK/pacman.conf" -K "$TARGET" "${ALL[@]}"
 write "$TARGET/etc/pacman.d/mirrorlist" <<<"Server = $MIRROR"
 write "$TARGET/etc/pacman.conf" < <(sed -e "s|$WORK/mirrorlist|/etc/pacman.d/mirrorlist|" -e '/^HookDir = /d' "$WORK/pacman.conf")
 
@@ -399,7 +435,7 @@ chroot_run pacman-key --populate archlinuxarm omarchy
 chroot_run useradd -m -G wheel -s /bin/bash "$NEW_USER"
 write "$TARGET/etc/sudoers.d/10-wheel" <<<"%wheel ALL=(ALL:ALL) ALL"
 run chmod 0440 "$TARGET/etc/sudoers.d/10-wheel"
-chroot_run systemctl enable NetworkManager systemd-timesyncd fstrim.timer
+chroot_run systemctl enable NetworkManager systemd-timesyncd fstrim.timer sddm bluetooth
 say "  Password for $NEW_USER (root stays locked; use sudo):"
 chroot_run passwd "$NEW_USER"
 chroot_run passwd -l root
@@ -418,7 +454,8 @@ if [[ -e $LOADER_FEATURES ]]; then
   say "  The firmware variable LoaderFeatures exists already (another boot loader set it); leaving it as it is."
 else
   say "  Set LoaderFeatures = random seed handled (attributes 7, value 0x40), so the stub leaves Windows' partition alone:"
-  run sh -c "printf '\\007\\000\\000\\000\\100\\000\\000\\000\\000\\000\\000\\000' >$LOADER_FEATURES"
+  printf "  \033[36m\$ printf '%s' > %s\033[0m\n" '\007\000\000\000\100\000\000\000\000\000\000\000' "$LOADER_FEATURES"
+  [[ $DRY_RUN == 1 ]] || printf '\007\000\000\000\100\000\000\000\000\000\000\000' >"$LOADER_FEATURES"
 fi
 BOOT_ORDER_AFTER=$(efibootmgr 2>/dev/null | sed -n 's/^BootOrder: *//p')
 say "  Firmware boot order before: ${BOOT_ORDER_BEFORE:-none}   after: ${BOOT_ORDER_AFTER:-none}"
@@ -443,6 +480,6 @@ cat <<EOF
     Never update only some packages (pacman -Sy then -S one package): Arch doesn't support partial updates.
     The kernel is linux-omarchy. A kernel update rebuilds the boot image automatically (limine-mkinitcpio-hook).
 
-  Your Wi-Fi: nmtui, or  nmcli device wifi connect NAME --ask
+  After the restart: Plasma's login screen. Log in as $NEW_USER; Wi-Fi is in the panel's network icon.
   This install's log: /var/log/arch-minimal-install.log
 EOF
