@@ -1,0 +1,21 @@
+#!/bin/bash
+# Writes /etc/kernel/uki.conf for a Snapdragon laptop without its own settings in arch-minimal's models/: the boot
+# image carries a device tree for every laptop linux-omarchy supports, and systemd-stub picks the one matching this
+# laptop's firmware IDs, as the live USB did. Run by a pacman hook whenever linux-omarchy-dtbs changes, before
+# Limine's hook builds the boot image.
+set -euo pipefail
+shopt -s nullglob
+dtbs=()
+for dtb in /boot/dtbs/linux-omarchy/qcom/{x1,hamoa,purwa,glymur,mahua,kalambo,sc8280xp}*.dtb; do
+  [[ $dtb == *-el2.dtb ]] && continue   # EL2 variants share IDs with their base tree
+  dtbs+=("$dtb")
+done
+{
+  echo "# Written by /usr/local/bin/arch-minimal-uki-conf (pacman hook 05-arch-minimal-uki-conf). Changes are overwritten."
+  echo "[UKI]"
+  echo "Stub=/usr/lib/systemd-stub-omarchy/linuxaa64.efi.stub"
+  echo "HWIDs=/usr/lib/systemd/boot/hwids/aa64"
+  echo "DeviceTreeAuto=${dtbs[*]}"
+} >/etc/kernel/uki.conf.new
+mv /etc/kernel/uki.conf.new /etc/kernel/uki.conf
+echo "arch-minimal-uki-conf: ${#dtbs[@]} device trees"

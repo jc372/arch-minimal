@@ -1,19 +1,45 @@
 # arch-minimal
 
-A plain-text installer for a minimal Arch Linux ARM on Snapdragon laptops. One script, `install.sh`, that you can read
-top to bottom: it says what it is about to do, prints every command before running it, and keeps a log.
+A plain-text installer for a minimal Arch Linux ARM on Snapdragon laptops, next to Windows. One script, `install.sh`,
+that you can read top to bottom: it says what it is about to do, prints every command before running it, and keeps a
+log.
 
-You get the base system, your laptop's kernel, device trees and firmware, the Limine bootloader, NetworkManager, sudo
+You get the base system, the laptop's kernel, device trees and firmware, the Limine bootloader, NetworkManager, sudo
 and one user. No desktop: other tools add that later.
 
-**Status:** first draft, not yet run on a real install. The bootable USB image isn't built yet (see Next).
+## Your disk: unallocated space only
 
-## Run it
+- It **never changes, moves, resizes or formats an existing partition**. That includes Windows, its EFI partition,
+  recovery, and any other system.
+- It adds two partitions in **unallocated space** on a **GPT** disk: its own 2 GiB EFI partition and the system.
+  It needs at least 32 GiB in one piece. Make room in Windows first: shrink its partition in Disk Management.
+- If no disk has that much, **it stops before changing anything**. It also refuses MBR disks, disks with anything
+  mounted, and the USB stick it started from.
+- It saves the partition table before changing it. Afterwards it checks that every existing entry is unchanged,
+  character for character. If any step after that fails, it removes only the two partitions it added.
+- Windows' EFI partition isn't touched. Arch gets its own, and its firmware boot entry goes last, so whatever
+  started first before still does. Pick "Arch Linux" in the firmware's boot menu.
 
-From a live Arch Linux ARM system with network (the USB image, when it exists):
+These rules follow Omarchy's free-space install (`omacom/omarchy-iso`, `free_space.py`). The one difference is that
+arch-minimal never puts a boot loader on Windows' EFI partition, which Omarchy may do.
 
-    DRY_RUN=1 bash install.sh   # every question and every command, nothing changed
-    bash install.sh             # the install: it erases the disk you choose, after you type ERASE
+## The USB image
+
+    bash build-image.sh [stable|rc]     # builds build/arch-minimal-<date>.img, as a normal user
+
+The build needs no root and no containers. Packages go into a folder through pacstrap's unshare mode. The image is
+put together from plain files: a FAT partition with one boot image, and an ext4 live system with this repo in
+`/root/arch-minimal`. The boot image carries a device tree for each Snapdragon laptop `linux-omarchy` supports, and
+systemd-stub picks the one matching the laptop's firmware IDs. Write the image to a stick with any image writer.
+
+On the stick, root logs in automatically and sees how to start the installer:
+
+    bash /root/arch-minimal/install.sh             # the install, asking before each step
+    DRY_RUN=1 bash /root/arch-minimal/install.sh   # every question and command, nothing changed
+
+**Not yet on the stick:** Omarchy's early start of the Snapdragon audio and USB-C processor. Without it, some laptops
+run a USB-C stick at USB 2 speed, or only in one plug orientation (`builder/qualcomm/README.md` in omarchy-iso).
+Use a USB-A port where there is one. Adding Omarchy's `qcom_early_startup` hook is next.
 
 ## Where everything comes from
 
@@ -23,7 +49,7 @@ From a live Arch Linux ARM system with network (the USB image, when it exists):
 | Snapdragon firmware (`linux-firmware-qcom`, Wi-Fi board data) and laptop support packages | `[omarchy]` |
 | Limine and `limine-mkinitcpio-hook` | Their upstream projects, built by Omarchy |
 | Everything else: `base`, systemd, pacman, NetworkManager, ... | Arch Linux ARM: `[core]`, `[extra]`, `[alarm]` |
-| Initramfs modules and kernel options for each laptop | `models/<laptop>/`, copied from a working install |
+| Initramfs modules and kernel options for a tested laptop | `models/<laptop>/`, copied from a working install |
 
 You choose two sources during the install, and the script shows when each was last updated:
 
@@ -44,15 +70,21 @@ from the live repos.
 
 ## Laptops
 
+Any Snapdragon laptop `linux-omarchy` has a device tree for boots with Omarchy's general setup. A laptop with a
+`models/` folder also gets the initramfs modules and kernel options from a working install:
+
 | Laptop | Settings | Tested |
 |---|---|---|
 | ASUS Zenbook A16 (UX3607OA) | `models/asus-zenbook-a16` | 2026-12-10, as a plain Arch next to Omarchy |
 
-Omarchy publishes support packages for others too (Surface Laptop 7 and 8, Surface Pro 11, Galaxy Book4 Edge 14,
-and more). Each needs a `models/` folder with its device tree and kernel options before this installer will use it.
+## Tests
 
-## Next
+Everything runs as a normal user (QEMU with KVM):
 
-1. Run `DRY_RUN=1` from a live system, then a real install in the ARM VM, then on the A16.
-2. The bootable USB image: Arch Linux ARM, `[omarchy]`'s kernel and device trees, Wi-Fi firmware, and this repo.
-3. Dual boot: install into free space next to Windows instead of erasing the disk.
+    bash test/make-test-disks.sh      # a 64 GiB disk laid out like Windows with 41 GiB free, and a full 16 GiB disk
+    python3 test/vm-test.py refuse    # only the full disk: the installer must stop, and the disk must be unchanged
+    python3 test/vm-test.py install   # install into the free space, boot it, unlock it, log in; Windows unchanged
+    bash test/update-image.sh         # put this checkout's installer into the newest image, without a rebuild
+
+`test/verify-disk.sh` records a checksum of every partition before a test and checks them after. The VM's serial
+console goes to `build/test/<test>.log`.

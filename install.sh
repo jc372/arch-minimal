@@ -1,6 +1,9 @@
 #!/bin/bash
 # arch-minimal: install a minimal Arch Linux ARM on a Snapdragon laptop, in plain text, one step at a time.
 #
+# Where: only into unallocated space. Existing partitions (Windows, recovery, other systems) are never changed,
+# and if there isn't enough unallocated space it stops before changing anything.
+#
 # What you get: the base system, the kernel, device trees and firmware for your laptop, the Limine bootloader,
 # NetworkManager, sudo and one user. No desktop. Everything is downloaded during the install.
 #
@@ -16,7 +19,7 @@
 #   DRY_RUN=1 bash install.sh   ask every question and print every command, but change nothing
 #
 # Read it top to bottom: the steps run in the order they are written.
-set -euo pipefail
+set -Eeuo pipefail   # -E: the clean-up after a failure (rollback) also runs for failures inside functions
 
 here=$(cd "$(dirname "$0")" && pwd)
 DRY_RUN=${DRY_RUN:-0}
@@ -25,6 +28,7 @@ LOG=/tmp/arch-minimal-install.log
 WORK=/tmp/arch-minimal          # pacman databases for the plan, outside the live system's own
 BTRFS_OPTS=noatime,compress=zstd:1
 MAPPER=root
+MIN_GIB=32                     # the least unallocated space it installs into: 2 GiB EFI + 30 GiB system
 
 # The packages every install gets. Your laptop's own packages are added from models/<laptop>/packages.txt.
 PACKAGES=(
@@ -48,6 +52,12 @@ run() {
   [[ $DRY_RUN == 1 ]] || "$@"
 }
 
+write() {   # write FILE: the text comes from stdin, and is shown before it's written
+  local text; text=$(cat)
+  say "  $1:"; sed 's/^/    | /' <<<"$text"
+  [[ $DRY_RUN == 1 ]] || { install -d "$(dirname "$1")"; printf '%s\n' "$text" >"$1"; }
+}
+
 # Waits for Enter, so each step can be read before it runs.
 pause() { read -rp "  Press Enter to continue, or Ctrl+C to stop. " _; }
 
@@ -68,7 +78,7 @@ mkdir -p "$WORK/db"
 exec > >(tee -a "$LOG") 2>&1
 
 step "1. What this does"
-sed -n '2,13p' "$0" | sed 's/^# \{0,1\}/  /'
+sed -n '2,16p' "$0" | sed 's/^# \{0,1\}/  /'
 [[ $DRY_RUN == 1 ]] && say "" && say "  DRY RUN: nothing will be changed."
 pause
 
@@ -131,42 +141,81 @@ plan_pacman -Sy
 
 step "4. Your laptop"
 FIRMWARE_NAME="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) $(cat /sys/class/dmi/id/product_name 2>/dev/null)"
+# The live boot image installed this laptop's device tree if it has one: then the kernel sees a Qualcomm board.
+SNAPDRAGON=no
+grep -qa 'qcom,' /sys/firmware/devicetree/base/compatible 2>/dev/null && SNAPDRAGON=yes
 say "  The firmware calls it: ${FIRMWARE_NAME:- (no name)}"
-MODEL=""
+say "  Snapdragon device tree in use: $SNAPDRAGON"
+MODEL=none
 for file in "$here"/models/*/model.txt; do
   words=$(sed -n 's/^match: *//p' "$file")
   found=1
   for word in $words; do grep -qi -- "$word" <<<"$FIRMWARE_NAME" || found=0; done
   (( found )) && MODEL=$(basename "$(dirname "$file")")
 done
-say "  Laptops this installer has settings for:"
-for file in "$here"/models/*/model.txt; do
-  say "    $(basename "$(dirname "$file")")  $(sed -n 's/^name: *//p' "$file"), tested $(sed -n 's/^tested: *//p' "$file")"
-done
-say "  Support packages Omarchy publishes (any laptop):"
-plan_pacman -Sl omarchy | awk '$2 ~ /-support$/ {sub(/-support$/, "", $2); print "    " $2}'
-ask MODEL "Laptop (or none)" "${MODEL:-none}"
 MODEL_PACKAGES=()
 if [[ $MODEL != none ]]; then
-  [[ -d $here/models/$MODEL ]] || die "no settings for $MODEL in models/ (Omarchy's packages alone can't boot it yet)"
+  say "  Settings for this laptop: models/$MODEL ($(sed -n 's/^name: *//p' "$here/models/$MODEL/model.txt"))"
   mapfile -t MODEL_PACKAGES < <(sed -e 's/#.*//' -e '/^\s*$/d' "$here/models/$MODEL/packages.txt" | awk '{print $1}')
+elif [[ $SNAPDRAGON == yes ]]; then
+  say "  No settings folder for this laptop. It gets Omarchy's general setup: the boot image carries every laptop's"
+  say "  device tree and picks this one, as the live system did. Not tested on this model."
 else
-  say "  No laptop settings: the system may not boot without its device tree and kernel options."
+  say "  Not a Snapdragon laptop (a VM, or a board with its own firmware tables): no device tree is added."
 fi
 
-# ── 5. Disk and accounts ───────────────────────────────────────────────────────────────────────────────────────
+# ── 5. Where to install: unallocated space only ────────────────────────────────────────────────────────────────
 
-step "5. Disk and accounts"
-BOOTED_FROM=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null | xargs -r lsblk -no PKNAME 2>/dev/null || true)
-say "  Disks (the USB stick this runs from is left out):"
-lsblk -dno NAME,SIZE,MODEL,TRAN | grep -v -E "^(loop|zram|sr)" | grep -v -E "^${BOOTED_FROM:-none} " | sed 's/^/    /'
-ask DISK_NAME "Disk to ERASE and install on" "nvme0n1"
+step "5. Where to install: unallocated space only"
+say "  This installer never changes, moves, resizes or formats a partition that already exists. It adds two new"
+say "  partitions in space no partition uses, and checks afterwards that every existing partition is unchanged."
+say "  If no disk has $MIN_GIB GiB of unallocated space in one piece, it stops. Make room first, for example by"
+say "  shrinking Windows' partition in Windows' Disk Management."
+BOOTED_FROM=$(findmnt -no SOURCE /run/archiso/bootmnt 2>/dev/null || findmnt -no SOURCE / 2>/dev/null || true)
+BOOTED_FROM=$(lsblk -no PKNAME "$BOOTED_FROM" 2>/dev/null | head -1 || true)
+
+# The largest unallocated region of a GPT disk, as "start_sector sectors", from sfdisk's read-only free list.
+largest_free() {
+  sfdisk --list-free --quiet "$1" 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $3 > best {best = $3; start = $1} END {if (best) print start, best}'
+}
+say ""
+say "  Disks (the stick this runs from is left out):"
+CANDIDATES=()
+while read -r name size model; do
+  [[ $name == "$BOOTED_FROM" ]] && continue
+  label=$(sfdisk --dump "/dev/$name" 2>/dev/null | sed -n 's/^label: *//p')
+  free=$(largest_free "/dev/$name")
+  sector=$(cat "/sys/block/$name/queue/logical_block_size")
+  free_gib=0
+  [[ -n $free ]] && free_gib=$(( ${free#* } * sector / 1024**3 ))
+  note="largest unallocated space: $free_gib GiB"
+  [[ $label == gpt ]] || note="partition table: ${label:-none} (only GPT disks are used)"
+  say "    $name  $size  ${model:-}  —  $note"
+  [[ $label == gpt ]] && (( free_gib >= MIN_GIB )) && CANDIDATES+=("$name")
+done < <(lsblk -dno NAME,SIZE,MODEL -e 7,11,251,252 2>/dev/null)
+if (( ${#CANDIDATES[@]} == 0 )); then
+  die "no disk has $MIN_GIB GiB of unallocated space on a GPT partition table. Nothing was changed."
+fi
+ask DISK_NAME "Disk to install on" "${CANDIDATES[0]}"
+[[ " ${CANDIDATES[*]} " == *" $DISK_NAME "* ]] || die "$DISK_NAME is not one of: ${CANDIDATES[*]}. Nothing was changed."
 DISK=/dev/$DISK_NAME
-[[ -b $DISK ]] || die "$DISK is not a disk"
-[[ $DISK_NAME == *[0-9] ]] && PART=${DISK}p || PART=$DISK
-ask ENCRYPT "Encrypt the disk (asks a passphrase at every boot)" yes
+SECTOR=$(cat "/sys/block/$DISK_NAME/queue/logical_block_size")
+if lsblk -no MOUNTPOINTS "$DISK" | grep -q .; then
+  die "something on $DISK is mounted; this installer only works on a disk nothing is using. Nothing was changed."
+fi
+read -r FREE_START FREE_SECTORS < <(largest_free "$DISK")
+# Both new partitions start on a 1 MiB boundary, inside the free region, and the root ends at its end (rounded down).
+MIB=$(( 1024 * 1024 / SECTOR ))
+EFI_START=$(( (FREE_START + MIB - 1) / MIB * MIB ))
+EFI_SECTORS=$(( 2048 * MIB ))                                  # 2 GiB: boot images with device trees are large
+ROOT_START=$(( EFI_START + EFI_SECTORS ))
+ROOT_SECTORS=$(( (FREE_START + FREE_SECTORS - ROOT_START) / MIB * MIB ))
+(( ROOT_SECTORS * SECTOR >= (MIN_GIB - 2) * 1024**3 )) || die "the unallocated space is too small once aligned. Nothing was changed."
+
+ask ENCRYPT "Encrypt the new system (asks a passphrase at every boot)" yes
 ask NEW_HOSTNAME "Computer name" "arch"
 ask NEW_USER "Your user name" "user"
+[[ $NEW_USER =~ ^[a-z_][a-z0-9_-]*$ ]] || die "user names are lower-case letters, digits, - and _"
 ask TIMEZONE "Time zone" "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)"
 [[ -f /usr/share/zoneinfo/$TIMEZONE ]] || die "unknown time zone $TIMEZONE"
 
@@ -189,26 +238,74 @@ say "  If you install them later, Omarchy's build is also used for $(wc -l <<<"$
 grep -v -- '-i18n-' <<<"$both" | comm -23 - <(echo "$installing") | paste -sd' ' | fold -s -w 100 | sed 's/^/    /'
 say "    and $(grep -c -- '-i18n-' <<<"$both" || true) language packs (firefox-i18n-...)."
 say ""
-say "  Disk $DISK will be ERASED:"
-say "    ${PART}1  2 GiB  EFI system partition (FAT32): Limine and the boot images"
-say "    ${PART}2  rest   $([[ $ENCRYPT == yes ]] && echo 'LUKS2 encrypted, then ')btrfs: subvolumes @ (/), @home, @log, @pkg"
-lsblk "$DISK" | sed 's/^/    now: /'
-read -rp "  Type ERASE to erase $DISK and install: " answer
-[[ $answer == ERASE ]] || die "stopped; nothing was changed"
+say "  $DISK now (all of this stays as it is):"
+lsblk -o NAME,SIZE,FSTYPE,PARTLABEL "$DISK" | sed 's/^/    /'
+say "  Added in its unallocated space:"
+say "    ARCH_EFI   $(( EFI_SECTORS * SECTOR / 1024**3 )) GiB  new EFI partition (FAT32): Limine and the boot images. Windows' EFI partition is not touched."
+say "    ARCH_ROOT  $(( ROOT_SECTORS * SECTOR / 1024**3 )) GiB  $([[ $ENCRYPT == yes ]] && echo 'LUKS2 encrypted, then ')btrfs: subvolumes @ (/), @home, @log, @pkg"
+say "  The firmware gets a boot entry named \"Arch Linux\", added last: whatever starts first today still does."
+read -rp "  Type INSTALL to add the partitions and install: " answer
+[[ $answer == INSTALL ]] || die "stopped; nothing was changed"
 
-# ── 7. Partition and format ────────────────────────────────────────────────────────────────────────────────────
+# ── 7. Add the partitions ──────────────────────────────────────────────────────────────────────────────────────
 
-step "7. Partition and format $DISK"
-run wipefs --all "$DISK"
-run sgdisk --zap-all --new=1:0:+2G --typecode=1:ef00 --change-name=1:EFI \
-                      --new=2:0:0   --typecode=2:8300 --change-name=2:ROOT "$DISK"
-run udevadm settle
-run mkfs.fat -F 32 -n EFI "${PART}1"
-ROOT_DEV=${PART}2
+step "7. Add two partitions in the unallocated space of $DISK"
+BEFORE=$(sfdisk --dump "$DISK")
+say "  The partition table before, saved to /tmp/partition-table-before.txt (copied into the new system at the end):"
+printf '%s\n' "$BEFORE" | tee /tmp/partition-table-before.txt | sed 's/^/    /'
+NEW_PARTITIONS=()
+# If anything fails from here on, remove only the partitions this run added, and leave the rest as they were.
+rollback() {
+  local status=$? number
+  trap - ERR
+  (( ${#NEW_PARTITIONS[@]} )) || exit $status
+  say ""; say "  Something failed. Removing only the partitions this run added: ${NEW_PARTITIONS[*]}"
+  mountpoint -q "$TARGET" && umount -R "$TARGET" || true
+  [[ -e /dev/mapper/$MAPPER ]] && cryptsetup close "$MAPPER" || true
+  for number in $(printf '%s\n' "${NEW_PARTITIONS[@]}" | sed 's/.*[^0-9]//' | sort -rn); do
+    sfdisk --delete "$DISK" "$number" || true
+  done
+  partprobe "$DISK" 2>/dev/null || true
+  [[ $(sfdisk --dump "$DISK") == "$BEFORE" ]] && say "  The partition table is back to how it was." ||
+    say "  Check the partition table against /tmp/partition-table-before.txt"
+  exit $status
+}
+trap rollback ERR
+say "  New entries, appended to the table (sfdisk --append adds; it never rewrites existing entries):"
+NEW_TABLE="start=$EFI_START, size=$EFI_SECTORS, type=U, name=ARCH_EFI
+start=$ROOT_START, size=$ROOT_SECTORS, type=L, name=ARCH_ROOT"
+sed 's/^/    | /' <<<"$NEW_TABLE"
+if [[ $DRY_RUN == 1 ]]; then
+  say "  (dry run: not written)"
+  EFI_DEV=${DISK}-new-efi ROOT_PART=${DISK}-new-root
+else
+  printf '  \033[36m$ sfdisk --append %s\033[0m\n' "$DISK"
+  sfdisk --quiet --append "$DISK" <<<"$NEW_TABLE"
+  partprobe "$DISK" 2>/dev/null || true
+  udevadm settle
+  AFTER=$(sfdisk --dump "$DISK")
+  # Every entry that was there before must be there now, character for character.
+  while read -r line; do
+    grep -qxF -- "$line" <<<"$AFTER" || { say "  CHANGED: $line"; false; }
+  done < <(grep '^/dev/' <<<"$BEFORE")
+  mapfile -t NEW_PARTITIONS < <(comm -13 <(grep '^/dev/' <<<"$BEFORE" | sort) <(grep '^/dev/' <<<"$AFTER" | sort) | awk '{print $1}')
+  (( ${#NEW_PARTITIONS[@]} == 2 )) || { say "  expected 2 new partitions, found ${#NEW_PARTITIONS[@]}"; false; }
+  new_lines=$(comm -13 <(grep '^/dev/' <<<"$BEFORE" | sort) <(grep '^/dev/' <<<"$AFTER" | sort))
+  EFI_DEV=$(grep -F 'name="ARCH_EFI"' <<<"$new_lines" | awk '{print $1}')
+  ROOT_PART=$(grep -F 'name="ARCH_ROOT"' <<<"$new_lines" | awk '{print $1}')
+  [[ " ${NEW_PARTITIONS[*]} " == *" $EFI_DEV "* && " ${NEW_PARTITIONS[*]} " == *" $ROOT_PART "* ]] ||
+    { say "  the new partitions aren't the ones named ARCH_EFI and ARCH_ROOT"; false; }
+  [[ -b $EFI_DEV && -b $ROOT_PART ]] || { say "  $EFI_DEV or $ROOT_PART didn't appear"; false; }
+  say "  Every existing partition is unchanged. New: $EFI_DEV (ARCH_EFI), $ROOT_PART (ARCH_ROOT)."
+fi
+
+step "Format the two new partitions"
+run mkfs.fat -F 32 -n ARCH_EFI "$EFI_DEV"
+ROOT_DEV=$ROOT_PART
 if [[ $ENCRYPT == yes ]]; then
   say "  Choose the disk passphrase (asked at every boot):"
-  run cryptsetup luksFormat --type luks2 --label ROOT "${PART}2"
-  run cryptsetup open --allow-discards --persistent "${PART}2" "$MAPPER"
+  run cryptsetup luksFormat --type luks2 --label ARCH_ROOT "$ROOT_PART"
+  run cryptsetup open --allow-discards --persistent "$ROOT_PART" "$MAPPER"
   ROOT_DEV=/dev/mapper/$MAPPER
 fi
 run mkfs.btrfs -f -L arch "$ROOT_DEV"
@@ -223,22 +320,31 @@ run mkdir -p "$TARGET/home" "$TARGET/var/log" "$TARGET/var/cache/pacman/pkg" "$T
 run mount -o "$BTRFS_OPTS,subvol=@home" "$ROOT_DEV" "$TARGET/home"
 run mount -o "$BTRFS_OPTS,subvol=@log"  "$ROOT_DEV" "$TARGET/var/log"
 run mount -o "$BTRFS_OPTS,subvol=@pkg"  "$ROOT_DEV" "$TARGET/var/cache/pacman/pkg"
-run mount -o fmask=0077,dmask=0077 "${PART}1" "$TARGET/boot"
+run mount -o fmask=0077,dmask=0077 "$EFI_DEV" "$TARGET/boot"
 
 # ── 8. Boot settings, then the packages ────────────────────────────────────────────────────────────────────────
 
 # These go in before the packages: installing the kernel runs Limine's hooks, which read them.
 step "8. Boot settings"
-if [[ $ENCRYPT == yes ]]; then
-  ROOT_OPTIONS="cryptdevice=UUID=$(blkid -s UUID -o value "${PART}2" || echo DRY-RUN):$MAPPER:allow-discards root=/dev/mapper/$MAPPER"
+# Arch's initramfs is systemd-based by default, and unlocks the disk with sd-encrypt (rd.luks.* options). A laptop
+# whose tested settings use the older busybox initramfs (its HOOKS list "encrypt") keeps cryptdevice= instead.
+INITRAMFS=systemd
+if [[ $MODEL != none ]] && grep -qsE '^HOOKS=.*[( ]encrypt[ )]' "$here/models/$MODEL"/etc/mkinitcpio.conf.d/*.conf; then
+  INITRAMFS=busybox
+fi
+LUKS_UUID=$(blkid -s UUID -o value "$ROOT_PART" 2>/dev/null || echo DRY-RUN)
+if [[ $ENCRYPT == yes && $INITRAMFS == busybox ]]; then
+  ROOT_OPTIONS="cryptdevice=UUID=$LUKS_UUID:$MAPPER:allow-discards root=/dev/mapper/$MAPPER"
+elif [[ $ENCRYPT == yes ]]; then
+  ROOT_OPTIONS="rd.luks.name=$LUKS_UUID=$MAPPER rd.luks.options=discard root=/dev/mapper/$MAPPER"
+  write "$TARGET/etc/mkinitcpio.conf.d/10-arch-minimal.conf" <<'EOF'
+# Written by arch-minimal's install.sh: Arch's default hooks, plus sd-encrypt to unlock the disk at boot.
+HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)
+EOF
 else
   ROOT_OPTIONS="root=UUID=$(blkid -s UUID -o value "$ROOT_DEV" || echo DRY-RUN)"
 fi
-write() {   # write FILE: the text comes from stdin, and is shown before it's written
-  local text; text=$(cat)
-  say "  $1:"; sed 's/^/    | /' <<<"$text"
-  [[ $DRY_RUN == 1 ]] || { install -d "$(dirname "$1")"; printf '%s\n' "$text" >"$1"; }
-}
+BOOT_ORDER_BEFORE=$(efibootmgr 2>/dev/null | sed -n 's/^BootOrder: *//p')
 write "$TARGET/etc/limine-entry-tool.d/00-arch-minimal.conf" <<EOF
 # Written by arch-minimal's install.sh.
 TARGET_OS_NAME="Arch Linux"
@@ -246,13 +352,24 @@ ESP_PATH="/boot"
 ENABLE_UKI=yes
 CUSTOM_UKI_NAME="arch"
 ENABLE_LIMINE_FALLBACK=yes
+# The new boot entry goes last: whatever the firmware starts first today (Windows) still starts first.
+UEFI_BOOT_ORDER=last
+# Limine looks only at this new EFI partition, where there's nothing else to find.
+FIND_BOOTLOADERS=no
 BOOT_ORDER="*, *fallback"
 KERNEL_CMDLINE[default]+=" $ROOT_OPTIONS rootflags=subvol=@ rw rootfstype=btrfs"
+# No automatic mounts of partitions systemd finds on its own, so Linux never mounts Windows' EFI partition.
+KERNEL_CMDLINE[default]+=" systemd.gpt_auto=0"
 EOF
 if [[ $MODEL != none ]]; then
   say "  Laptop settings from models/$MODEL/etc:"
   (cd "$here/models/$MODEL/etc" && find . -type f | sed 's|^\.|    /etc|')
   run cp -rT "$here/models/$MODEL/etc" "$TARGET/etc"
+elif [[ $SNAPDRAGON == yes ]]; then
+  # The boot image carries every laptop's device tree and systemd-stub picks this one, as on the live system.
+  # A pacman hook writes the list again whenever linux-omarchy-dtbs changes.
+  run install -Dm755 "$here/files/arch-minimal-uki-conf" "$TARGET/usr/local/bin/arch-minimal-uki-conf"
+  run install -Dm644 "$here/files/05-arch-minimal-uki-conf.hook" "$TARGET/etc/pacman.d/hooks/05-arch-minimal-uki-conf.hook"
 fi
 write "$TARGET/etc/hostname" <<<"$NEW_HOSTNAME"
 write "$TARGET/etc/vconsole.conf" <<<"KEYMAP=us"
@@ -285,15 +402,37 @@ chroot_run passwd "$NEW_USER"
 chroot_run passwd -l root
 
 step "11. Boot image and Limine"
+[[ $SNAPDRAGON == yes && $MODEL == none ]] && chroot_run /usr/local/bin/arch-minimal-uki-conf
 chroot_run limine-mkinitcpio
-run efibootmgr
+
+# The boot image starts with systemd-stub, which at every boot refreshes a file loader/random-seed on the disk's
+# *first* EFI partition: on a Windows laptop that's Windows' partition, not ours (found in this installer's VM test,
+# 2026-12-12; the upstream fix, systemd PR 43818, was closed unmerged). The stub skips that when the firmware variable
+# LoaderFeatures says the boot loader looks after the seed (bit 6). Setting it changes no partition, and the kernel
+# still gets its randomness from the firmware. To undo: sudo chattr -i <the file below>, then rm it.
+LOADER_FEATURES=/sys/firmware/efi/efivars/LoaderFeatures-4a67b082-0a4c-41cf-b6c7-440b29bb8c4f
+if [[ -e $LOADER_FEATURES ]]; then
+  say "  The firmware variable LoaderFeatures exists already (another boot loader set it); leaving it as it is."
+else
+  say "  Set LoaderFeatures = random seed handled (attributes 7, value 0x40), so the stub leaves Windows' partition alone:"
+  run sh -c "printf '\\007\\000\\000\\000\\100\\000\\000\\000\\000\\000\\000\\000' >$LOADER_FEATURES"
+fi
+BOOT_ORDER_AFTER=$(efibootmgr 2>/dev/null | sed -n 's/^BootOrder: *//p')
+say "  Firmware boot order before: ${BOOT_ORDER_BEFORE:-none}   after: ${BOOT_ORDER_AFTER:-none}"
+if [[ -n $BOOT_ORDER_BEFORE && ${BOOT_ORDER_AFTER%%,*} != "${BOOT_ORDER_BEFORE%%,*}" ]]; then
+  rest=$(tr ',' '\n' <<<"$BOOT_ORDER_AFTER" | grep -vx "${BOOT_ORDER_BEFORE%%,*}" | paste -sd,)
+  run efibootmgr --bootorder "${BOOT_ORDER_BEFORE%%,*}${rest:+,$rest}"
+fi
+trap - ERR
+[[ $DRY_RUN == 1 ]] || cp /tmp/partition-table-before.txt "$TARGET/var/log/partition-table-before-arch-minimal.txt"
 
 # ── Done ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 step "Done"
 [[ $DRY_RUN == 1 ]] || cp "$LOG" "$TARGET/var/log/arch-minimal-install.log"
 cat <<EOF
-  Installed on $DISK. Take out the USB stick and restart.
+  Installed in the unallocated space of $DISK. Take out the USB stick and restart.
+  Pick "Arch Linux" in the firmware's boot menu; whatever started first before still does.
 
   How updates work on this system, honestly:
     sudo pacman -Syu updates everything at once: [omarchy] ($CHANNEL), then Arch Linux ARM ($ARM_SOURCE).

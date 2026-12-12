@@ -1,0 +1,11 @@
+# Lists the device trees for the boot image again when they change, before Limine's hook (90-) builds it.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = linux-omarchy-dtbs
+
+[Action]
+Description = Listing Snapdragon device trees for the boot image...
+When = PostTransaction
+Exec = /usr/local/bin/arch-minimal-uki-conf
