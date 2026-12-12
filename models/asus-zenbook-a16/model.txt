@@ -1,0 +1,4 @@
+# How install.sh recognises this laptop: words that must all appear in the firmware's vendor and product name.
+match: asus zenbook a16
+name: ASUS Zenbook A16 (UX3607OA)
+tested: 2026-12-10, plain Arch install next to Omarchy (A16Build/Arch)
