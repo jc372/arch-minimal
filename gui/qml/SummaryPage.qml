@@ -19,13 +19,12 @@ Step {
             model: [
                 ["Disk", disk ? (disk.model || disk.name) + " (" + disk.name + ", " + disk.size + ")" : ""],
                 ["Deletes", !disk ? "" : window.mode === "erase" ? "EVERYTHING on " + disk.name + ": every partition, with all it holds" + (disk.windows ? ", WINDOWS INCLUDED (" + disk.windows + ")" : "")
-                    : window.mode === "replace" ? "the previous Arch Linux install (ARCH_EFI and ARCH_ROOT, " + disk.replaceGib + " GiB) and all it holds; and its firmware boot entry"
-                    : window.linuxPart() ? window.partWords(window.linuxPart()) + " and all it holds" + (window.linuxPart().os ? "; and its firmware boot entries" : "")
+                    : window.mode.startsWith("pick") ? window.pickedWords() + ", and all " + (window.picked().length > 1 ? "they hold" : "it holds") + "; and the firmware boot entries that start from them"
+                      + (window.pickedWorking().length ? ". THIS IS A WORKING INSTALL: the firmware starts it (" + window.pickedWorking()[0].booted + ")" : "")
                     : "nothing"],
                 ["Adds", !disk ? "" : window.mode === "blank" || window.mode === "erase"
                     ? "a new partition table, then a 2 GiB EFI partition and " + ((window.mode === "erase" ? disk.eraseGib : disk.freeGib) - 2) + " GiB for the system"
-                    : window.mode === "replace" ? "a 2 GiB EFI partition and " + (disk.replaceGib - 2) + " GiB for the system, where the previous install was"
-                    : window.linuxPart() ? "a 2 GiB EFI partition and " + (window.linuxPart().gib - 2) + " GiB for the system, where " + window.linuxPart().node + " was"
+                    : window.mode.startsWith("pick") ? "a 2 GiB EFI partition and " + (window.pickedGib() - 2) + " GiB for the system, where " + window.picked().map(p => p.node).join(" and ") + (window.picked().length > 1 ? " were" : " was") + " (with the unallocated space next to them)"
                     : "a 2 GiB EFI partition and " + (disk.freeGib - 2) + " GiB for the system, in its unallocated space"],
                 ["Encryption", window.encrypt ? "yes: LUKS2, passphrase at every start" : "no"],
                 ["User", window.user + " (with sudo)"],
@@ -62,8 +61,7 @@ Step {
     DiskBar { disk: summary.disk; mode: window.mode; showNew: true; Layout.fillWidth: true; Layout.maximumWidth: 900 }
     Label {
         text: window.mode === "erase" ? "The whole disk is erased first."
-            : window.linuxPart() ? "Only " + window.linuxPart().node + " is deleted. Every other partition stays exactly as it is: the installer checks that, and if anything fails afterwards it removes only what it added."
-            : window.mode === "replace" ? "Only the previous install is deleted. Every other partition stays exactly as it is: the installer checks that, and if anything fails afterwards it removes only what it added."
+            : window.mode.startsWith("pick") ? "Only " + window.picked().map(p => p.node).join(" and ") + (window.picked().length > 1 ? " are" : " is") + " deleted. Every other partition stays exactly as it is: the installer checks that, and if anything fails afterwards it removes only what it added."
             : "Every partition already on the disk stays exactly as it is: the installer checks that afterwards, and if anything fails it removes only what it added."
         color: theme.dim
         wrapMode: Text.Wrap

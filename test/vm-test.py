@@ -246,7 +246,8 @@ def install():
 def text_install(mode):
     """The text installer from the ISO in a CD drive, onto build/test/blank.img:
       blank    a new blank 40 GiB disk
-      replace  the disk as the last test left it: its previous install is deleted and replaced (type DELETE)
+      replace  the disk as the last test left it: its previous install's two partitions are picked, deleted and
+               installed over (type DELETE)
       erase    the same disk, erased whole (type DELETE and its name)
     Then boot it, unlock it on the screen's keyboard, and log in. For replace and erase the firmware's boot entries
     are kept from the last test, to check that the deleted install's entry goes with it."""
@@ -267,10 +268,13 @@ def text_install(mode):
             vm.answer(r"Disk to install on \[nvme0n1\]", "")
             vm.expect(r"nvme0n1 is blank\. A laptop's own disk never is")
         else:
-            vm.expect(r"replace: a previous install by this installer, \d+ GiB")
+            vm.expect(r"pick\s+nvme0n1p1 .*ARCH_EFI")
+            vm.expect(r"pick\s+nvme0n1p2 .*ARCH_ROOT")
             vm.expect(r"erase: possible")
             vm.answer(r"Disk to install on \[nvme0n1\]", "")
-            vm.answer(r"How to install on nvme0n1 \(replace, erase\): ", mode)
+            vm.answer(r"How to install on nvme0n1 \(pick, erase\): ", "pick" if mode == "replace" else mode)
+            if mode == "replace":
+                vm.answer(r"Partitions to install over", "nvme0n1p1 nvme0n1p2")
             vm.expect(r"WARNING: THIS DELETES DATA")
             vm.answer(r"Type DELETE to delete it", "DELETE")
             if mode == "erase":
@@ -281,7 +285,7 @@ def text_install(mode):
         vm.answer(r"Time zone \[", "UTC")
         vm.answer(r"Read the full list of \d+ packages first\?.*\[no\]", "", timeout=300)
         vm.expect({"blank": r"is blank: it gets an empty GPT partition table first", "erase": r"nvme0n1 IS ERASED",
-                   "replace": r"DELETED: the previous install"}[mode], timeout=120)
+                   "replace": r"DELETED: /dev/nvme0n1p1 /dev/nvme0n1p2"}[mode], timeout=120)
         vm.answer(r"(?i)type INSTALL", "INSTALL", timeout=120)
         vm.expect({"blank": r"An empty GPT partition table on the blank disk", "erase": r"An empty GPT partition table on the erased disk",
                    "replace": r"every other partition is unchanged"}[mode], timeout=60)

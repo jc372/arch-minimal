@@ -95,7 +95,13 @@ Step {
     // page then shows the disk as it is now.
     Label {
         visible: backend.state === "failed"
-        text: "Restart the laptop with the USB stick still in, and run the installer again. The partitions this run added were removed again. The full log is in /tmp/arch-minimal-install.log until then."
+        // install.sh's rollback says so in the log; a failure before step 7 changed nothing on the disk.
+        text: "Restart the laptop with the USB stick still in, and run the installer again. "
+              + (backend.log.includes("Removing only the partitions this run added")
+                 ? "The partitions this run added were removed again (the log says how that went). "
+                 : backend.log.includes("sfdisk --append") ? "Check the disk page when it starts: it shows what is on the disk now. "
+                 : "Nothing on the disk was changed. ")
+              + "The full log is in /tmp/arch-minimal-install.log until then."
         color: theme.text
         wrapMode: Text.Wrap
         Layout.fillWidth: true

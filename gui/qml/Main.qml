@@ -36,21 +36,52 @@ ApplicationWindow {
 
     // The answers, filled in by the pages.
     property string disk: ""
-    property string mode: ""              // free, blank, replace, linux:<partition> or erase: install.sh's ways
-    property string deleteText: ""        // DELETE, typed to replace or erase
+    property string mode: ""              // free, blank, pick:<partition>+<partition>... or erase: install.sh's ways
+    property string deleteText: ""        // DELETE, typed to install over partitions or erase
     property string eraseName: ""         // the disk's name, typed to erase
-    readonly property bool deleting: mode === "replace" || mode === "erase" || mode.startsWith("linux:")
-    // The Linux partition chosen to install over (mode linux:<partition>), as install.sh described it, or null.
-    function linuxPart() {
-        const d = chosenDisk()
-        return d && mode.startsWith("linux:") ? d.linux[mode.slice(6)] || null : null
+    property bool deleteWorking: false    // ticked to delete a working install (one the firmware starts)
+    // The ticked partitions that belong to a working install: a firmware boot entry starts them.
+    function pickedWorking() { return picked().filter(p => p.booted) }
+    readonly property bool deleting: mode === "erase" || mode.startsWith("pick")
+    // Whether the chosen disk offers the chosen way (pick, whichever partitions are ticked).
+    function wayOffered(d) {
+        return !!d && (d.ways.includes(mode) || (mode.startsWith("pick") && d.ways.includes("pick")))
     }
-    // A Linux partition in words: "Ubuntu 24.04 LTS (nvme0n1p6, ext4)".
+    // The partitions ticked to install over (mode pick:<a>+<b>), as install.sh described them, in disk order.
+    function picked() {
+        const d = chosenDisk()
+        if (!d || !mode.startsWith("pick:")) return []
+        const names = mode.slice(5).split("+")
+        return d.pickList.filter(p => names.includes(p.node))
+    }
+    // The space an install over them gets: theirs, with the unallocated space next to them.
+    function pickedGib() {
+        const ps = picked()
+        return ps.length ? Math.floor((ps[ps.length - 1].hi - ps[0].lo) / 1073741824) : 0
+    }
+    // Why the ticked partitions can't be installed over, or "". install.sh checks the same (pick_region).
+    function pickProblem() {
+        const d = chosenDisk()
+        const ps = picked()
+        if (!d || ps.length === 0) return "Tick the partitions to install over"
+        if (ps.some(p => p.status !== "ok")) return "A ticked partition can't be installed over"
+        const names = ps.map(p => p.node)
+        const half = ps.find(p => p.partner && !names.includes(p.partner))
+        if (half) return half.node + " and " + half.partner + " are one install (an EFI partition and the system it starts): tick both or neither"
+        const nodes = d.pickList.map(p => p.node)
+        const first = nodes.indexOf(ps[0].node), last = nodes.indexOf(ps[ps.length - 1].node)
+        if (last - first + 1 !== ps.length) return "The ticked partitions must lie side by side: tick the ones between them too"
+        if (pickedGib() < 32) return "They give " + pickedGib() + " GiB: 32 GiB are needed"
+        return ""
+    }
+    // A partition in words: "Ubuntu 24.04 LTS (nvme0n1p6, ext4, 120G)", "“ARCH_EFI” (nvme0n1p17, vfat, 2G)".
     function partWords(p) {
         if (!p) return ""
-        const what = p.os || (p.label ? "\u201c" + p.label + "\u201d" : "a Linux partition")
-        return what + " (" + p.node + (p.fs ? ", " + p.fs : "") + ")"
+        const what = p.os || (p.partlabel ? "“" + p.partlabel + "”" : p.label ? "“" + p.label + "”"
+                                : p.kind === "efi" ? "an EFI partition" : "a Linux partition")
+        return what + " (" + p.node + (p.fs ? ", " + p.fs : "") + ", " + p.size + ")"
     }
+    function pickedWords() { return picked().map(partWords).join(", ") }
     property bool encrypt: true
     property string passphrase: ""
     property string hostname: "arch"
@@ -84,6 +115,7 @@ ApplicationWindow {
         const answers = {CHANNEL: channel, ARM_SOURCE: armSource, DISK_NAME: disk, MODE: mode, ENCRYPT: encrypt ? "yes" : "no",
                          NEW_HOSTNAME: hostname, NEW_USER: user, TIMEZONE: timezone}
         if (deleting) answers.DELETE = deleteText
+        if (pickedWorking().length && deleteWorking) answers.DELETE_WORKING = "WORKING"
         if (mode === "erase") answers.ERASE_NAME = eraseName
         backend.install(answers,
                         encrypt ? passphrase : "", password)
@@ -241,8 +273,7 @@ ApplicationWindow {
         Overlay.modal: Rectangle { color: "#c0000000" }
         header: Label {
             text: window.mode === "erase" ? "Erase " + window.disk + " and install?"
-                : window.mode === "replace" ? "Delete the previous install and install again?"
-                : window.linuxPart() ? "Delete " + (window.linuxPart().os || window.linuxPart().node) + " and install?"
+                : window.mode.startsWith("pick") ? "Delete " + window.picked().map(p => p.node).join(", ") + " and install?"
                 : "Install on " + window.disk + "?"
             color: window.deleting ? theme.bad : theme.text
             font.pointSize: theme.normal * 1.5
@@ -258,8 +289,7 @@ ApplicationWindow {
             text: {
                 const what = window.mode === "blank" ? "It gets a new partition table, then two partitions."
                     : window.mode === "erase" ? "Last chance. Every partition on " + window.disk + " is deleted, with everything in it" + (window.chosenDisk() && window.chosenDisk().windows ? ", Windows included" : "") + ", and it gets a new partition table. There is no undo."
-                    : window.mode === "replace" ? "Last chance. The previous Arch Linux install on " + window.disk + " is deleted, with everything in it. Every other partition stays exactly as it is. There is no undo."
-                    : window.linuxPart() ? "Last chance. " + window.partWords(window.linuxPart()) + " is deleted, with everything in it. Every other partition stays exactly as it is. There is no undo."
+                    : window.mode.startsWith("pick") ? "Last chance. " + window.pickedWords() + (window.picked().length > 1 ? " are" : " is") + " deleted, with everything in " + (window.picked().length > 1 ? "them" : "it") + ". Every other partition stays exactly as it is. There is no undo."
                     : "Two partitions are added in its unallocated space. Every partition already on it stays exactly as it is."
                 return what + (backend.dryRun ? "\n\nDry run: nothing is changed." : "")
             }

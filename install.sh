@@ -66,7 +66,12 @@ DESKTOP=(
 
 say()  { printf '%s\n' "$*"; }
 step() { printf '\n\033[1m━━ %s\033[0m\n' "$*"; }
-die()  { printf '\ninstall.sh: %s\n' "$*" >&2; exit 1; }
+die()  {
+  printf '\ninstall.sh: %s\n' "$*" >&2
+  # After step 7 adds the partitions: remove them again (rollback, below).
+  [[ ${ROLLBACK_ARMED:-no} == yes ]] && rollback 1
+  exit 1
+}
 
 # Prints a command, then runs it (or only prints it with DRY_RUN=1).
 run() {
@@ -147,21 +152,6 @@ partitions_of() {
     printf "%s\t%s\t%s\t%s\t%s\t%s\n", node, start, size, type, name, uuid }'
 }
 
-# A previous install by this installer: exactly one ARCH_EFI and one ARCH_ROOT, side by side, as step 7 makes them.
-# Prints "efi_node root_node first_sector sectors", or nothing.
-previous_install() {
-  local parts efi root
-  parts=$(partitions_of "$1")
-  [[ $(awk -F'\t' '$5 == "ARCH_EFI"' <<<"$parts" | wc -l) == 1 && $(awk -F'\t' '$5 == "ARCH_ROOT"' <<<"$parts" | wc -l) == 1 ]] || return 0
-  efi=$(awk -F'\t' '$5 == "ARCH_EFI"' <<<"$parts")
-  root=$(awk -F'\t' '$5 == "ARCH_ROOT"' <<<"$parts")
-  local efi_node efi_start efi_size root_node root_start root_size
-  IFS=$'\t' read -r efi_node efi_start efi_size _ <<<"$efi"
-  IFS=$'\t' read -r root_node root_start root_size _ <<<"$root"
-  (( root_start == efi_start + efi_size )) || return 0
-  printf '%s %s %s %s\n' "$efi_node" "$root_node" "$efi_start" $(( efi_size + root_size ))
-}
-
 # Partition types a disk may hold and still be offered for erasing: Linux's own, EFI system partitions, and Windows'
 # (basic data, reserved, recovery). A Snapdragon laptop's firmware partitions (NHLOS, UpdateCapsule, ToolsFv...)
 # have types of their own, as does any other maker's partition this doesn't know: a disk with any of them is never
@@ -207,53 +197,178 @@ os_of() {
   done
 }
 
-# Linux partitions an install can take the place of (another distribution's, such as Ubuntu's): a Linux partition
-# type or an ext4, btrfs, xfs or f2fs file system, not in use, not this installer's own (that's replace), with at
-# least MIN_GIB GiB once the unallocated space right next to it is added. GPT disks only.
-# One per line, tab-separated: node  region_start  region_sectors  GiB  fstype  label  os_id  os_name
-reusable_partitions() {
-  local disk=$1 sector first last i n fs label os gib region_start region_end
-  local -a node start size type name
-  sector=$(cat "/sys/block/$disk/queue/logical_block_size")
+# Linux swap and LVM: Linux's too, for picking (below), not for anything else.
+PICKABLE_TYPES="$LINUX_TYPES 0657FD6D-A4AB-43C4-84E5-0933C84B4F4F E6D6D379-F507-44C2-A23C-238F2A3DF928 82 8e"
+ESP_TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+# What an EFI partition holds, looked at through a read-only mount (which writes nothing), on one line, tab-separated:
+#   windows (yes if \EFI\Microsoft is there: Windows starts from it)  folders in \EFI  newest file's date
+#   UUIDs its boot files name for a root (cryptdevice=UUID=, rd.luks.name=, root=UUID=, root=PARTUUID=), space-separated
+# Fails if it can't be read.
+esp_look() {
+  local node=$1 dir windows=no folders newest uuids status=0
+  dir=$(mktemp -d /tmp/arch-minimal-esp.XXXXXX) || return 1
+  if mount -t vfat -o ro,nodev,nosuid,noexec "$node" "$dir" 2>/dev/null; then
+    [[ -d $dir/EFI/Microsoft || -d $dir/efi/microsoft || -d $dir/EFI/MICROSOFT ]] && windows=yes
+    folders=$(find "$dir" -mindepth 2 -maxdepth 2 -ipath "$dir/efi/*" -type d -printf '%f\n' 2>/dev/null | sort | paste -sd, || true)
+    newest=$(find "$dir" -type f -printf '%TY-%Tm-%Td\n' 2>/dev/null | sort | tail -1 || true)
+    # The kernel command line, in limine.conf or inside the boot images (UKIs): the root it starts.
+    uuids=$(grep -rhaoE '(cryptdevice=UUID=|rd\.luks\.(name|uuid)=(luks-)?|root=(UUID|PARTUUID)=)[0-9a-fA-F-]{36}' "$dir" 2>/dev/null |
+      grep -oE '[0-9a-fA-F-]{36}$' | tr 'A-F' 'a-f' | sort -u | paste -sd' ' || true)
+    umount "$dir" 2>/dev/null || status=1
+  else
+    status=1
+  fi
+  rmdir "$dir" 2>/dev/null || true
+  (( status == 0 )) || return 1
+  printf '%s\t%s\t%s\t%s\n' "$windows" "${folders:--}" "${newest:--}" "${uuids:--}"
+}
+
+# Every partition of a GPT disk, in the order they lie on it, and whether an install may take its place ("pick").
+# Pickable, by partition type only (never by the file system on it: the firmware's ToolsFv holds ext4): a Linux
+# partition (Linux file system, root, home, swap, LVM; encrypted ones too), such as a previous install's ARCH_ROOT or
+# another distribution's; or an EFI partition Windows doesn't start from, such as a previous install's ARCH_EFI.
+# Never: Windows' partitions, the laptop's firmware partitions, any other type, anything in use, or an EFI partition
+# that can't be read. One per line, tab-separated:
+#   node  lo  hi  size  fstype  partlabel  label  kind  status  os_name  partner  booted  detail
+# lo and hi: the sectors an install there can use if this partition is the first (lo) or last (hi) of those picked:
+#   from the end of the partition before it to the start of the one after it, unallocated space included.
+# size: as lsblk gives it (450M, 48G). kind: linux, efi, windows, other. status: ok, or why it can't be picked.
+# partner: the other half of an install: for an EFI partition, the root partition its boot files start; for a root
+#   partition, the EFI partition that starts it (- if none). The two can only be picked together.
+# booted: the firmware boot entries that start from it, or from its partner EFI partition (- if none): a working
+#   install. detail: what identifies it, in words.
+partition_list() {
+  local disk=$1 sector first last i j n u fs label kind status os lo hi look entries detail
+  local -a node start size type name partuuid fsuuid partner booted esp_folders esp_newest esp_uuids esp_windows esp_ok
   first=$( { sfdisk --dump "/dev/$disk" 2>/dev/null || true; } | sed -n 's/^first-lba: *//p')
   last=$( { sfdisk --dump "/dev/$disk" 2>/dev/null || true; } | sed -n 's/^last-lba: *//p')
   [[ -n $first && -n $last ]] || return 0
-  while IFS=$'\t' read -r n s z t m _; do
-    node+=("$n") start+=("$s") size+=("$z") type+=("$t") name+=("$m")
-  done < <(partitions_of "$disk" | sort -t$'\t' -k2,2n)
+  sector=$(cat "/sys/block/$disk/queue/logical_block_size")
+  entries=$(efibootmgr 2>/dev/null || true)
+  while IFS=$'\t' read -r n s z t m u; do
+    [[ -n $n ]] || continue
+    [[ $m == - ]] && m=''
+    node+=("$n") start+=("$s") size+=("$z") type+=("${t^^}") name+=("$m") partuuid+=("${u,,}")
+    fsuuid+=("$(lsblk -dno UUID "$n" 2>/dev/null | tr 'A-F' 'a-f')")
+    partner+=(-) booted+=(-) esp_folders+=(-) esp_newest+=(-) esp_uuids+=(-) esp_windows+=(no) esp_ok+=(yes)
+  done < <(partitions_of "$disk" | sort -t$'\t' -k2,2n | awk -F'\t' -v OFS='\t' '{for (k = 1; k <= NF; k++) if ($k == "") $k = "-"; print}')
+  # First, what each EFI partition holds and starts, and the firmware entries that start from it.
   for (( i = 0; i < ${#node[@]}; i++ )); do
-    [[ ${name[i]} == ARCH_EFI || ${name[i]} == ARCH_ROOT ]] && continue
-    fs=$(lsblk -no FSTYPE "${node[i]}" 2>/dev/null | head -1)
-    grep -qiwF -- "${type[i]}" <<<"$LINUX_TYPES" || [[ $fs =~ ^(ext[234]|btrfs|xfs|f2fs)$ ]] || continue
+    [[ ${type[i]} == "$ESP_TYPE" ]] || continue
+    if look=$(esp_look "${node[i]}"); then
+      IFS=$'\t' read -r 'esp_windows[i]' 'esp_folders[i]' 'esp_newest[i]' 'esp_uuids[i]' <<<"$look"
+    else
+      esp_ok[i]=no
+    fi
+    booted[i]=$(grep -iF "${partuuid[i]}" <<<"$entries" | sed -n 's/^Boot[0-9A-Fa-f]\{4\}\*\{0,1\} *\([^\t]*\)\t.*/\1/p' |
+      sed 's/ *$//' | paste -sd, || true)
+    [[ -n ${booted[i]} ]] || booted[i]=-
+    if [[ ${esp_uuids[i]} != - ]]; then
+      for u in ${esp_uuids[i]}; do
+        for (( j = 0; j < ${#node[@]}; j++ )); do
+          [[ $j != "$i" && ( ${fsuuid[j]} == "$u" || ${partuuid[j]} == "$u" ) ]] || continue
+          partner[i]=${node[j]##*/} partner[j]=${node[i]##*/} booted[j]=${booted[i]}
+        done
+      done
+    fi
+  done
+  for (( i = 0; i < ${#node[@]}; i++ )); do
+    fs=$(lsblk -dno FSTYPE "${node[i]}" 2>/dev/null | head -1)
+    label=$(lsblk -dno LABEL "${node[i]}" 2>/dev/null | head -1)
+    n=$(lsblk -dno SIZE "${node[i]}" 2>/dev/null | tr -d ' ')
+    [[ -n $n ]] || n=$(( size[i] * sector / 1024**3 ))G
+    lo=$(( i == 0 ? first : start[i-1] + size[i-1] ))
+    hi=$(( i == ${#node[@]} - 1 ? last + 1 : start[i+1] ))
+    status=ok os=- detail=''
+    if grep -qiwF -- "${type[i]}" <<<"$WINDOWS_TYPES"; then
+      kind=windows status="Windows'"
+    elif [[ ${type[i]} == "$ESP_TYPE" ]]; then
+      kind=efi
+    elif grep -qiwF -- "${type[i]}" <<<"$PICKABLE_TYPES"; then
+      kind=linux
+    else
+      kind=other status="not Linux's or EFI's (on a Snapdragon laptop, the firmware's)"
+    fi
     # In use: mounted, unlocked or swap, itself or anything on it.
-    lsblk -nro MOUNTPOINTS,TYPE "${node[i]}" 2>/dev/null | grep -qE '^/|\[SWAP\]|crypt|lvm' && continue
-    region_start=$(( i == 0 ? first : start[i-1] + size[i-1] ))
-    region_end=$(( i == ${#node[@]} - 1 ? last + 1 : start[i+1] ))
-    gib=$(( (region_end - region_start) * sector / 1024**3 ))
-    (( gib >= MIN_GIB )) || continue
-    label=$(lsblk -no LABEL "${node[i]}" 2>/dev/null | head -1 | tr -d '\t|;')
-    os=$(os_of "${node[i]}" | tr -d '|;')
-    [[ -n $os ]] || os=$'-\t-'
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${node[i]}" "$region_start" $(( region_end - region_start )) "$gib" "${fs:--}" \
-      "${label:--}" "$os"
+    if [[ $status == ok ]] && lsblk -nro MOUNTPOINTS,TYPE "${node[i]}" 2>/dev/null | grep -qE '^/|\[SWAP\]|crypt|lvm'; then
+      status="in use"
+    fi
+    if [[ $kind == efi ]]; then
+      [[ ${esp_ok[i]} == yes ]] || { [[ $status == ok ]] && status="can't be read, so what it holds isn't known"; }
+      [[ ${esp_windows[i]} == yes && $status == ok ]] && status="Windows starts from it"
+      if [[ ${esp_ok[i]} == yes ]]; then
+        [[ ${esp_folders[i]} != - ]] && detail+="holds EFI/${esp_folders[i]//,/, EFI/} · " || detail+="empty: no boot loader in it · "
+      fi
+      [[ ${esp_newest[i]} != - ]] && detail+="newest file ${esp_newest[i]} · "
+      [[ ${partner[i]} != - ]] && detail+="starts the system on ${partner[i]} · "
+    elif [[ $kind == linux ]]; then
+      os=$(os_of "${node[i]}" | cut -f2)
+      [[ -n $os ]] || os=-
+      [[ $fs == crypto_LUKS ]] && detail+="encrypted, ID ${fsuuid[i]:0:8} · "
+      if [[ ${partner[i]} != - ]]; then
+        detail+="started by the EFI partition ${partner[i]} · "
+      else
+        detail+="no EFI partition on this disk starts it · "
+      fi
+    fi
+    [[ ${booted[i]} != - ]] && detail+="the firmware's boot entry \"${booted[i]}\" starts it: A WORKING INSTALL · "
+    detail=${detail% · }
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${node[i]}" "$lo" "$hi" "$n" "${fs:--}" \
+      "${name[i]:--}" "${label:--}" "$kind" "$status" "$os" "${partner[i]}" "${booted[i]}" "${detail:--}" | tr -d '|;'
   done
 }
 
+# The space the picked partitions free: they must all be pickable, lie side by side (no other partition between
+# them), and take both halves of an install (an EFI partition and the root it starts) or neither. Prints
+# "start_sector sectors" (the unallocated space next to them included), or why not, on stderr, and fails.
+pick_region() {
+  local disk=$1 sector list wanted='' p line count=0 firsti=-1 lasti=-1 i=0 lo hi partner
+  shift
+  sector=$(cat "/sys/block/$disk/queue/logical_block_size")
+  list=${PICK_LIST_GIVEN:-$(partition_list "$disk")}
+  (( $# )) || { echo "no partition picked" >&2; return 1; }
+  for p in "$@"; do
+    [[ $p == /dev/* ]] || p=/dev/$p
+    line=$(awk -F'\t' -v n="$p" '$1 == n' <<<"$list")
+    [[ -n $line ]] || { echo "$p isn't a partition of $disk" >&2; return 1; }
+    [[ $(cut -f9 <<<"$line") == ok ]] || { echo "$p can't be picked: $(cut -f9 <<<"$line")" >&2; return 1; }
+    [[ $wanted != *" $p "* ]] || { echo "$p is picked twice" >&2; return 1; }
+    wanted+=" $p "
+  done
+  for p in $wanted; do
+    partner=$(awk -F'\t' -v n="$p" '$1 == n {print $11}' <<<"$list")
+    [[ $partner == - || $wanted == *" /dev/$partner "* ]] ||
+      { echo "$p and /dev/$partner are one install (an EFI partition and the system it starts): pick both or neither" >&2; return 1; }
+  done
+  while IFS=$'\t' read -r p l h _; do
+    if [[ $wanted == *" $p "* ]]; then
+      (( firsti < 0 )) && firsti=$i lo=$l
+      lasti=$i hi=$h count=$(( count + 1 ))
+    fi
+    i=$(( i + 1 ))
+  done <<<"$list"
+  (( lasti - firsti + 1 == count )) || { echo "the picked partitions aren't side by side: another partition lies between them" >&2; return 1; }
+  (( (hi - lo) * sector / 1024**3 >= MIN_GIB )) || { echo "the picked partitions give $(( (hi - lo) * sector / 1024**3 )) GiB; $MIN_GIB GiB are needed" >&2; return 1; }
+  printf '%s %s\n' "$lo" $(( hi - lo ))
+}
+
 # Every disk and what this installer can do with it. DISKS: one line each, tab-separated:
-#   name  size  model (- if none)  verdict  GiB  note  ways  replace-GiB  erase-GiB  erase-note  linux  windows
-# linux: the Linux partitions it can install over, ";"-separated, each "node|GiB|fstype|label|os name" (- if none).
+#   name  size  model (- if none)  verdict  GiB  note  ways  erase-GiB  erase-note  windows  partitions
 # windows: the Windows partitions erasing would delete (- if none).
+# partitions: every partition of a GPT disk, in the order they lie on it, ";"-separated, each
+#   "node|lo|hi|size|fstype|partlabel|label|kind|status|os name|partner|booted|detail", as partition_list says
+#   (- if none).
 # verdict: free (GPT, enough unallocated space), blank, small (not enough space), table (not GPT), mounted.
 # ways: what can be done with it, comma-separated, safest first:
 #   free     into its unallocated space (nothing existing changes)
 #   blank    a new partition table on a disk with nothing on it
-#   replace  delete a previous install by this installer (ARCH_EFI and ARCH_ROOT only), then install there
-#   linux:<partition>  delete that one Linux partition (another distribution's, such as Ubuntu's), install there
+#   pick     delete partitions you pick, side by side (a previous install's ARCH_EFI and ARCH_ROOT, another
+#            distribution's...), and install in the space they used: given as pick:<partition>+<partition>...
 #   erase    erase the whole disk: only a disk holding nothing but Linux, EFI and Windows partitions
 # CANDIDATES: the disks with some way; BLANK: the blank ones.
 scan_disks() {
-  local name size model label free sector free_gib verdict note ways previous replace_gib erase_gib erase_note disk_gib
-  local linux windows node gib fs plabel os_name
+  local name size model label free sector free_gib verdict note ways erase_gib erase_note disk_gib
+  local windows parts node lo hi gib fs plabel plab kind status os_name partner booted detail
   DISKS=() CANDIDATES=() BLANK=()
   while read -r name size model; do
     [[ $name == "$BOOTED_FROM" ]] && continue
@@ -276,20 +391,15 @@ scan_disks() {
       verdict=mounted note="$note; something on it is mounted"
     fi
     [[ $verdict == small ]] && note="$note (needs $MIN_GIB GiB)"
-    ways=() replace_gib=0 erase_gib=0 erase_note=- linux=() windows=-
+    ways=() erase_gib=0 erase_note=- windows=- parts=()
     [[ $verdict == free || $verdict == blank ]] && ways+=("$verdict")
+    if [[ $label == gpt ]]; then
+      while IFS=$'\t' read -r node lo hi gib fs plabel plab kind status os_name partner booted detail; do
+        [[ -n $node ]] && parts+=("${node##*/}|$lo|$hi|$gib|$fs|$plabel|$plab|$kind|$status|$os_name|$partner|$booted|$detail")
+      done < <(partition_list "$name")
+    fi
     if [[ $verdict != mounted && $verdict != blank ]] && ! lsblk -no MOUNTPOINTS "/dev/$name" | grep -q .; then
-      previous=$(previous_install "$name")
-      if [[ -n $previous ]]; then
-        replace_gib=$(( ${previous##* } * sector / 1024**3 ))
-        (( replace_gib >= MIN_GIB )) && ways+=(replace)
-      fi
-      if [[ $label == gpt ]]; then
-        while IFS=$'\t' read -r node _ _ gib fs plabel _ os_name; do
-          [[ -n $node ]] || continue
-          ways+=("linux:${node##*/}") linux+=("${node##*/}|$gib|$fs|$plabel|$os_name")
-        done < <(reusable_partitions "$name")
-      fi
+      printf '%s\n' "${parts[@]}" | awk -F'|' '$9 == "ok"' | grep -q . && ways+=(pick)
       disk_gib=$(( $(cat "/sys/block/$name/size") * 512 / 1024**3 ))
       erase_note=$(not_erasable "$name")
       if [[ -z $erase_note ]] && (( disk_gib >= MIN_GIB )); then
@@ -298,7 +408,7 @@ scan_disks() {
       fi
       [[ -n $erase_note ]] || erase_note=-
     fi
-    DISKS+=("$name"$'\t'"$size"$'\t'"${model:--}"$'\t'"$verdict"$'\t'"$free_gib"$'\t'"$note"$'\t'"$(IFS=,; echo "${ways[*]:--}")"$'\t'"$replace_gib"$'\t'"$erase_gib"$'\t'"$erase_note"$'\t'"$(IFS=';'; echo "${linux[*]:--}")"$'\t'"$windows")
+    DISKS+=("$name"$'\t'"$size"$'\t'"${model:--}"$'\t'"$verdict"$'\t'"$free_gib"$'\t'"$note"$'\t'"$(IFS=,; echo "${ways[*]:--}")"$'\t'"$erase_gib"$'\t'"$erase_note"$'\t'"$windows"$'\t'"$(IFS=';'; echo "${parts[*]:--}")")
     (( ${#ways[@]} )) && CANDIDATES+=("$name")
     [[ $verdict == blank ]] && BLANK+=("$name")
   done < <(lsblk -dno NAME,SIZE,MODEL -e 7,11,251,252 2>/dev/null)
@@ -383,6 +493,19 @@ sed -i "s|^\[options\]|[options]\nHookDir = $TARGET/etc/pacman.d/hooks/|" "$WORK
 # Downloads go to the new system's cache, the first CacheDir; the stick's packages are still found in the second.
 # Started from an ISO, the live system's own folders are in memory, too small for a desktop's packages.
 sed -i "s|^\[options\]|[options]\nCacheDir = $TARGET/var/cache/pacman/pkg/\nCacheDir = /var/cache/pacman/pkg/|" "$WORK/pacman.conf"
+# The keys every package's signature is checked against: a keyring of the installer's own, made here from the keyring
+# packages on the stick (Arch Linux ARM's and Omarchy's), not the live system's /etc/pacman.d/gnupg. An A16 install
+# stopped on that one (2026-12-13): "key 68B3537F... is unknown" (Arch Linux ARM's build key), "keyring is not
+# writable", for every package, on every try. pacstrap checks with the host's keyring, whatever its -K does.
+say "  A keyring for checking the packages' signatures, from the Arch Linux ARM and Omarchy keyring packages:"
+rm -rf "$WORK/gnupg"
+# Made in a dry run too: it changes nothing outside /tmp, and the package lists below are read with it.
+printf '  \033[36m$ pacman-key --gpgdir %s --init; pacman-key --gpgdir %s --populate archlinuxarm omarchy\033[0m\n' "$WORK/gnupg" "$WORK/gnupg"
+pacman-key --gpgdir "$WORK/gnupg" --init >/dev/null 2>&1 || die "pacman-key --init failed"
+pacman-key --gpgdir "$WORK/gnupg" --populate archlinuxarm omarchy >/dev/null 2>&1 || die "pacman-key --populate failed"
+pacman-key --gpgdir "$WORK/gnupg" --list-keys 68B3537F39A313B3E574D06777193F152BDBE6A6 >/dev/null 2>&1 ||
+  die "the new keyring lacks Arch Linux ARM's build key (68B3537F...): is archlinuxarm-keyring on the stick?"
+sed -i "s|^\[options\]|[options]\nGPGDir = $WORK/gnupg/|" "$WORK/pacman.conf"
 say ""
 say "  The new system's /etc/pacman.conf repos, in the order pacman searches them:"
 grep -E '^\[|^Server|^Include' "$WORK/pacman.conf" | grep -v '^\[options\]' | sed 's/^/    /'
@@ -478,30 +601,35 @@ say "  Normally this installer never changes, moves, resizes or formats a partit
 say "  new partitions in space no partition uses, and checks afterwards that every existing partition is unchanged."
 say "  Make room first if you need to, for example by shrinking Windows' partition in Windows' Disk Management."
 say "  Only if you choose it, and type DELETE to confirm, it can instead:"
-say "    replace  delete a previous install by this installer (its ARCH_EFI and ARCH_ROOT partitions only)"
-say "    linux:<partition>  delete one Linux partition, such as another distribution's (Ubuntu's), and install there"
+say "    pick     delete partitions you pick, side by side, and install in the space they used (with the"
+say "             unallocated space next to them): a previous install's ARCH_EFI and ARCH_ROOT, another"
+say "             distribution's (Ubuntu's)... Only Linux partitions, and EFI partitions Windows doesn't start from."
 say "    erase    erase a whole disk, Windows included, but never one holding a Snapdragon laptop's firmware"
 say "             partitions (or any partition that isn't Linux's, EFI's or Windows')"
 say ""
 say "  Disks (the stick this runs from is left out):"
 scan_disks
 for line in "${DISKS[@]}"; do
-  IFS=$'\t' read -r name size model _ _ note ways replace_gib erase_gib erase_note linux windows <<<"$line"
+  IFS=$'\t' read -r name size model _ _ note ways erase_gib erase_note windows parts <<<"$line"
   [[ $model == - ]] && model=''
   say "    $name  $size  $model  —  $note"
-  [[ ,$ways, == *,replace,* ]] && say "        replace: a previous install by this installer, $replace_gib GiB"
-  if [[ $linux != - ]]; then
-    IFS=';' read -ra entries <<<"$linux"
+  if [[ $parts != - ]]; then
+    IFS=';' read -ra entries <<<"$parts"
     for entry in "${entries[@]}"; do
-      IFS='|' read -r node gib fs plabel os_name <<<"$entry"
-      say "        linux:$node: $([[ $os_name != - ]] && echo "$os_name, ")$fs$([[ $plabel != - ]] && echo " \"$plabel\""), $gib GiB"
+      IFS='|' read -r node _ _ gib fs plabel plab _ status os_name _ _ detail <<<"$entry"
+      what=''
+      [[ $plabel != - ]] && what="\"$plabel\""
+      [[ $plab != - && $plab != "$plabel" ]] && what+=" ($plab)"
+      printf -v row '%-14s %6s  %-12s %-30s' "$node" "$gib" "$([[ $fs != - ]] && echo "$fs")" "$what"
+      say "        $([[ $status == ok ]] && echo "pick " || echo "     ") $row$([[ $os_name != - ]] && echo " $os_name")$([[ $status != ok ]] && echo "  [$status]")"
+      [[ $detail == - ]] || say "                             $detail"
     done
   fi
   [[ ,$ways, == *,erase,* ]] && say "        erase: possible, $erase_gib GiB$([[ $windows != - ]] && echo ", deleting Windows too: $windows")"
   [[ $erase_note != - ]] && say "        never erased: $erase_note"
 done
 if (( ${#CANDIDATES[@]} == 0 )); then
-  die "no disk has $MIN_GIB GiB of unallocated space, a Linux partition to install over, or can be erased. Nothing was changed."
+  die "no disk has $MIN_GIB GiB of unallocated space, partitions to install over, or can be erased. Nothing was changed."
 fi
 ask DISK_NAME "Disk to install on" "${CANDIDATES[0]}"
 [[ " ${CANDIDATES[*]} " == *" $DISK_NAME "* ]] || die "$DISK_NAME is not one of: ${CANDIDATES[*]}. Nothing was changed."
@@ -512,7 +640,7 @@ if lsblk -no MOUNTPOINTS "$DISK" | grep -q .; then
 fi
 for line in "${DISKS[@]}"; do [[ ${line%%$'\t'*} == "$DISK_NAME" ]] && IFS=$'\t' read -r _ _ _ _ _ _ DISK_WAYS _ <<<"$line"; done
 WAYS=(${DISK_WAYS//,/ })
-if (( ${#WAYS[@]} > 1 )); then
+if (( ${#WAYS[@]} > 1 )) || [[ ${WAYS[0]} == pick ]]; then
   say "  Ways to install on $DISK_NAME: ${WAYS[*]}"
   # Only a way that deletes nothing is ever the default: one that deletes is typed out, as in the window.
   SAFE_WAY=''
@@ -526,12 +654,23 @@ if (( ${#WAYS[@]} > 1 )); then
 else
   MODE=${WAYS[0]}
 fi
+# pick:<partition>+<partition>, as the window gives it; or pick, and then the partitions are asked for.
+PICKED=()
+if [[ $MODE == pick || $MODE == pick:* ]]; then
+  if [[ $MODE == pick:* ]]; then
+    IFS='+' read -ra PICKED <<<"${MODE#pick:}"
+  else
+    ask PICK "Partitions to install over, side by side (marked pick above; for example ${DISK_NAME}p17 ${DISK_NAME}p18)" ""
+    read -ra PICKED <<<"${PICK//+/ }"
+  fi
+  MODE=pick
+fi
 [[ " ${WAYS[*]} " == *" $MODE "* ]] || die "$MODE isn't one of: ${WAYS[*]}. Nothing was changed."
 
 # Deleting: the big warning, what exactly is lost, and DELETE typed to go on (asked again before writing, step 6).
 confirm_delete() {
   say ""
-  say "  ┏━━ WARNING: THIS DELETES DATA ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+  say "  ┏━━ WARNING: THIS DELETES DATA ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
   while IFS= read -r line; do say "  ┃ $line"; done
   say "  ┃ There is no undo. Copy anything you want to keep somewhere else first."
   say "  ┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -539,31 +678,42 @@ confirm_delete() {
   [[ $DELETE == DELETE ]] || die "stopped; nothing was changed"
 }
 DELETED_PARTITIONS=()
-OS_ID='' OS_NAME=''
-if [[ $MODE == linux:* ]]; then
-  LINUX_PART=/dev/${MODE#linux:}
-  MODE=linux
-  line=$(reusable_partitions "$DISK_NAME" | awk -F'\t' -v n="$LINUX_PART" '$1 == n')
-  [[ -n $line ]] || die "$LINUX_PART can't be installed over (in use, or too small). Nothing was changed."
-  IFS=$'\t' read -r _ FREE_START FREE_SECTORS _ fs plabel OS_ID OS_NAME <<<"$line"
-  [[ $OS_ID == - ]] && OS_ID=''
-  [[ $OS_NAME == - ]] && OS_NAME=''
-  DELETED_PARTITIONS=("$LINUX_PART")
+# The systems on the picked partitions (from their os-release): their firmware boot entries go with them.
+OS_IDS=()
+if [[ $MODE == pick ]]; then
+  PICK_LIST=$(partition_list "$DISK_NAME")
+  region=$(PICK_LIST_GIVEN=$PICK_LIST pick_region "$DISK_NAME" "${PICKED[@]}" 2>&1) || die "$region. Nothing was changed."
+  read -r FREE_START FREE_SECTORS <<<"$region"
+  for part in "${PICKED[@]}"; do
+    [[ $part == /dev/* ]] || part=/dev/$part
+    DELETED_PARTITIONS+=("$part")
+    id=$(os_of "$part" | cut -f1)
+    [[ -n $id && $id != arch ]] && OS_IDS+=("$id")
+  done
+  # In the order they lie on the disk.
+  mapfile -t DELETED_PARTITIONS < <(awk -F'\t' -v list=" ${DELETED_PARTITIONS[*]} " 'index(list, " " $1 " ") {print $1}' <<<"$PICK_LIST")
+  # Their entries in the partition table as they are now, each with its own unique ID (uuid=): step 7 checks them
+  # again, character for character, just before deleting, and deletes nothing if any has changed.
+  PICK_SNAPSHOT=$( { sfdisk --dump "$DISK" 2>/dev/null || true; } | partition_lines |
+    awk -v list=" ${DELETED_PARTITIONS[*]} " 'index(list, " " $1 " ")')
+  (( $(grep -c . <<<"$PICK_SNAPSHOT") == ${#DELETED_PARTITIONS[@]} )) ||
+    die "couldn't read the partition table entries of ${DELETED_PARTITIONS[*]}. Nothing was changed."
+  WORKING=$(awk -F'\t' -v list=" ${DELETED_PARTITIONS[*]} " 'index(list, " " $1 " ") && $12 != "-" {print $1 " (" $12 ")"}' <<<"$PICK_LIST" | paste -sd, | sed 's/,/, /g')
   confirm_delete <<EOF
-Install over $LINUX_PART on $DISK_NAME$([[ -n $OS_NAME ]] && echo ", which holds $OS_NAME"):
-  $LINUX_PART ($fs$([[ $plabel != - ]] && echo ", \"$plabel\""), $(lsblk -dno SIZE "$LINUX_PART" | tr -d ' ')) is deleted, with everything in it$([[ -n $OS_NAME ]] && echo ": that system, its users' files, its settings").
-  Every other partition on $DISK_NAME stays exactly as it is.$([[ -n $OS_ID ]] && echo "
-  The firmware's boot entries that start $OS_NAME (\\EFI\\$OS_ID\\) are removed too; its files in the EFI
-  partition stay, unused.")
+Install over these partitions on $DISK_NAME, side by side. Each is deleted, with everything in it:
+$(awk -F'\t' -v list=" ${DELETED_PARTITIONS[*]} " 'index(list, " " $1 " ") {
+    what = ($6 != "-" ? "\"" $6 "\"" : "") ($7 != "-" && $7 != $6 ? " (" $7 ")" : "")
+    printf "    %s  %s  %s  %s%s\n", $1, $4, ($5 != "-" ? $5 : ""), what, ($10 != "-" ? ": " $10 : "")
+    if ($13 != "-") printf "        %s\n", $13 }' <<<"$PICK_LIST")$([[ -n $WORKING ]] && echo "
+THIS IS A WORKING INSTALL: the firmware starts it ($WORKING).")
+The install gets $(( FREE_SECTORS * SECTOR / 1024**3 )) GiB: their space, with the unallocated space next to them.
+Every other partition on $DISK_NAME stays exactly as it is. The firmware's boot entries that start from a deleted
+EFI partition are removed$( (( ${#OS_IDS[@]} )) && echo ", and those of the system on them (\\EFI\\${OS_IDS[0]}\\; its files in another EFI partition stay, unused)").
 EOF
-elif [[ $MODE == replace ]]; then
-  read -r OLD_EFI OLD_ROOT FREE_START FREE_SECTORS < <(previous_install "$DISK_NAME")
-  DELETED_PARTITIONS=("$OLD_EFI" "$OLD_ROOT")
-  confirm_delete <<EOF
-Replace the previous Arch Linux install on $DISK_NAME:
-  $OLD_EFI (ARCH_EFI) and $OLD_ROOT (ARCH_ROOT), $(( FREE_SECTORS * SECTOR / 1024**3 )) GiB, are deleted, with everything in them:
-  that system, its users' files, its settings. Every other partition on $DISK_NAME stays exactly as it is.
-EOF
+  if [[ -n $WORKING ]]; then
+    ask DELETE_WORKING "A working install is among them. Type WORKING to delete it too" ""
+    [[ $DELETE_WORKING == WORKING ]] || die "stopped; nothing was changed"
+  fi
 elif [[ $MODE == erase ]]; then
   WINDOWS_ON_DISK=$(windows_partitions "$DISK_NAME")
   [[ -z $(not_erasable "$DISK_NAME") ]] || die "$DISK_NAME can't be erased: $(not_erasable "$DISK_NAME"). Nothing was changed."
@@ -580,8 +730,8 @@ fi
 
 DISK_BLANK=no
 [[ $MODE == blank || $MODE == erase ]] && DISK_BLANK=yes
-if [[ $MODE == replace || $MODE == linux ]]; then
-  :   # the region of the old partitions (and the unallocated space next to them), from above
+if [[ $MODE == pick ]]; then
+  :   # the region of the picked partitions (and the unallocated space next to them), from above
 elif [[ $DISK_BLANK == yes ]]; then
   [[ $MODE == blank ]] && say "  $DISK is blank. A laptop's own disk never is: if this is one, stop here and restore the maker's recovery" &&
     say "  image first (on Snapdragon it puts back the firmware's partitions too)."
@@ -653,19 +803,15 @@ elif [[ $MODE == erase ]]; then
   say "  $DISK IS ERASED: every partition on it is deleted, then it gets a new, empty GPT partition table:"
   lsblk -o NAME,SIZE,FSTYPE,PARTLABEL "$DISK" | sed 's/^/    DELETED  /'
   [[ -n ${WINDOWS_ON_DISK:-} ]] && say "  WINDOWS IS DELETED TOO: $WINDOWS_ON_DISK."
-elif [[ $MODE == replace ]]; then
-  say "  $DISK now. DELETED: the previous install, ${DELETED_PARTITIONS[*]}; every other partition stays as it is:"
+elif [[ $MODE == pick ]]; then
+  say "  $DISK now. DELETED: ${DELETED_PARTITIONS[*]}; every other partition stays as it is:"
   lsblk -o NAME,SIZE,FSTYPE,PARTLABEL "$DISK" | sed 's/^/    /'
-  say "  The firmware's boot entries for the deleted ARCH_EFI are removed too."
-elif [[ $MODE == linux ]]; then
-  say "  $DISK now. DELETED: $LINUX_PART$([[ -n $OS_NAME ]] && echo " ($OS_NAME)"); every other partition stays as it is:"
-  lsblk -o NAME,SIZE,FSTYPE,PARTLABEL "$DISK" | sed 's/^/    /'
-  [[ -n $OS_ID ]] && say "  The firmware's boot entries that start it (\\EFI\\$OS_ID\\) are removed too."
+  say "  The firmware's boot entries for a deleted EFI partition$( (( ${#OS_IDS[@]} )) && echo " and for \\EFI\\${OS_IDS[0]}\\") are removed too."
 else
   say "  $DISK now (all of this stays as it is):"
   lsblk -o NAME,SIZE,FSTYPE,PARTLABEL "$DISK" | sed 's/^/    /'
 fi
-say "  Added in $(case $MODE in replace) echo "the space the previous install used" ;; linux) echo "the space $LINUX_PART used, with the unallocated space next to it" ;; *) echo "its unallocated space" ;; esac):"
+say "  Added in $(case $MODE in pick) echo "the space ${DELETED_PARTITIONS[*]} used, with the unallocated space next to them" ;; *) echo "its unallocated space" ;; esac):"
 say "    ARCH_EFI   $(( EFI_SECTORS * SECTOR / 1024**3 )) GiB  new EFI partition (FAT32): Limine and the boot images. Windows' EFI partition is not touched."
 say "    ARCH_ROOT  $(( ROOT_SECTORS * SECTOR / 1024**3 )) GiB  $([[ $ENCRYPT == yes ]] && echo 'LUKS2 encrypted, then ')btrfs: subvolumes @ (/), @home, @log, @pkg"
 say "  The firmware gets a boot entry named \"Limine\" (the boot menu that starts Arch), added last: whatever starts first today still does,"
@@ -702,6 +848,18 @@ if (( ${#DELETED_PARTITIONS[@]} )); then
   printf '%s\n' "$TABLE_BEFORE_DELETE" >/tmp/partition-table-before-delete.txt
   say "  The partition table before deleting, saved to /tmp/partition-table-before-delete.txt:"
   sed 's/^/    /' <<<"$TABLE_BEFORE_DELETE"
+  if [[ $MODE == pick ]]; then
+    # The second check, on its own: the picked partitions' entries are still exactly what you confirmed (the same
+    # unique IDs, starts, sizes, types and names), they are still pickable, and they still free the same space.
+    say "  Checking the picked partitions again before deleting them:"
+    while read -r line; do
+      grep -qxF -- "$line" <<<"$TABLE_BEFORE_DELETE" || die "${line%% *} changed since you picked it: $line. Nothing was changed."
+      say "    unchanged: $line"
+    done <<<"$PICK_SNAPSHOT"
+    region=$(pick_region "$DISK_NAME" "${DELETED_PARTITIONS[@]}" 2>&1) || die "$region. Nothing was changed."
+    [[ $region == "$FREE_START $FREE_SECTORS" ]] || die "the picked partitions no longer free the same space ($region, was $FREE_START $FREE_SECTORS). Nothing was changed."
+    say "    still pickable, side by side, the same $(( FREE_SECTORS * SECTOR / 1024**3 )) GiB."
+  fi
   # Nothing on the deleted partitions may be in use: an unlocked encrypted partition counts.
   for part in "${DELETED_PARTITIONS[@]}"; do
     lsblk -no MOUNTPOINTS,TYPE "$part" | grep -qE '/|crypt' && die "$part is in use (mounted or unlocked). Nothing was changed."
@@ -712,6 +870,7 @@ if (( ${#DELETED_PARTITIONS[@]} )); then
   if [[ $MODE == erase ]]; then
     run wipefs --all --quiet "$DISK"
   else
+    # By number, from the entries just checked (so each number is the partition with the unique ID you confirmed).
     printf '  \033[36m$ sfdisk --delete %s %s\033[0m\n' "$DISK" "${DELETED_PARTITIONS[*]##*[!0-9]}"
     if [[ $DRY_RUN != 1 ]]; then
       for part in "${DELETED_PARTITIONS[@]}"; do sfdisk --quiet --delete "$DISK" "${part##*[!0-9]}"; done
@@ -721,19 +880,24 @@ if (( ${#DELETED_PARTITIONS[@]} )); then
   remove_boot_entries $OLD_EFI_UUIDS
   # The deleted system's own boot entries, which start its loader from an EFI partition that stays (Windows'): by
   # the folder its distribution installs to, \EFI\<its os-release ID>\. Its files there stay, unused.
-  if [[ $MODE == linux && -n $OS_ID && $OS_ID != arch ]]; then
-    for entry in $(efibootmgr 2>/dev/null | grep -iF "\\EFI\\$OS_ID\\" | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p'); do
+  for id in "${OS_IDS[@]}"; do
+    for entry in $(efibootmgr 2>/dev/null | grep -iF "\\EFI\\$id\\" | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p'); do
       run efibootmgr --quiet --bootnum "$entry" --delete-bootnum
     done
-  fi
-  if [[ ( $MODE == replace || $MODE == linux ) && $DRY_RUN != 1 ]]; then
+  done
+  if [[ $MODE == pick && $DRY_RUN != 1 ]]; then
     # Every other entry is still there, character for character.
     AFTER_DELETE=$(sfdisk --dump "$DISK")
     while read -r line; do
       [[ " ${DELETED_PARTITIONS[*]} " == *" ${line%% *} "* ]] && continue
       grep -qxF -- "$line" <<<"$AFTER_DELETE" || die "CHANGED: $line (see /tmp/partition-table-before-delete.txt)"
     done < <(partition_lines <<<"$TABLE_BEFORE_DELETE")
-    say "  Deleted ${DELETED_PARTITIONS[*]}; every other partition is unchanged."
+    # And the unique IDs deleted are exactly the picked ones.
+    while read -r line; do
+      [[ $line =~ uuid=([0-9A-Fa-f-]+) ]] || die "no unique ID in: $line"
+      grep -qiF -- "${BASH_REMATCH[1]}" <<<"$AFTER_DELETE" && die "${line%% *} (uuid ${BASH_REMATCH[1]}) is still there"
+    done <<<"$PICK_SNAPSHOT"
+    say "  Deleted ${DELETED_PARTITIONS[*]} (the unique IDs you confirmed); every other partition is unchanged."
   fi
 fi
 if [[ $DISK_BLANK == yes ]]; then
@@ -750,6 +914,7 @@ NEW_PARTITIONS=()
 # If anything fails from here on, remove only the partitions this run added, and leave the rest as they were.
 rollback() {
   local status=$? number
+  [[ -n ${1:-} ]] && status=$1     # from die
   # set -E passes this trap into $( ) and <( ) subshells too: there, only pass the failure on. The script itself then
   # fails (or not) on the result, and rolls back once, here in the main shell.
   [[ $BASHPID == "$$" ]] || exit "$status"
@@ -767,6 +932,10 @@ rollback() {
   exit $status
 }
 trap rollback ERR
+# die (the downloads failing three times, say) and the window closing roll back too: a failed install left its two
+# partitions behind on the A16 (2026-12-13), which the next run then couldn't offer.
+ROLLBACK_ARMED=yes
+trap 'die "stopped (the installer was closed or interrupted)"' INT TERM HUP
 say "  New entries, appended to the table (sfdisk --append adds; it never rewrites existing entries):"
 NEW_TABLE="start=$EFI_START, size=$EFI_SECTORS, type=U, name=ARCH_EFI
 start=$ROOT_START, size=$ROOT_SECTORS, type=L, name=ARCH_ROOT"
@@ -1033,7 +1202,7 @@ for package in "${APP_PACKAGES[@]}"; do
     --noconfirm --needed -U "$package"
 done
 write "$TARGET/etc/pacman.d/mirrorlist" <<<"Server = $MIRROR"
-write "$TARGET/etc/pacman.conf" < <(sed -e "s|$WORK/mirrorlist|/etc/pacman.d/mirrorlist|" -e '/^HookDir = /d' -e '/^CacheDir = /d' "$WORK/pacman.conf")
+write "$TARGET/etc/pacman.conf" < <(sed -e "s|$WORK/mirrorlist|/etc/pacman.d/mirrorlist|" -e '/^HookDir = /d' -e '/^CacheDir = /d' -e '/^GPGDir = /d' "$WORK/pacman.conf")
 
 # ── 10. Settings inside the new system ─────────────────────────────────────────────────────────────────────────
 
@@ -1042,7 +1211,14 @@ step "10. Settings inside the new system"
 say "  /etc/fstab written by genfstab"
 chroot_run() { run arch-chroot "$TARGET" "$@"; }
 chroot_run ln -sf "/usr/share/zoneinfo/$TIMEZONE" /etc/localtime
-chroot_run hwclock --systohc
+# The hardware clock, set from the system clock: only a nicety, so it never stops the install. The live system on the
+# A16 has no /dev/rtc ("ioctl(RTC_SET_TIME) to /dev/rtc failed: No such device", 2026-12-13); the installed system
+# does, and keeps it in step itself (systemd-timesyncd).
+if [[ -e /dev/rtc || -e /dev/rtc0 ]]; then
+  chroot_run hwclock --systohc || say "  Couldn't set the hardware clock; the new system sets it once it has the time."
+else
+  say "  No hardware clock device in the live system: not set now; the new system sets it once it has the time."
+fi
 chroot_run sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
 chroot_run locale-gen
 write "$TARGET/etc/locale.conf" <<<"LANG=en_US.UTF-8"
@@ -1087,7 +1263,8 @@ if [[ -n $BOOT_ORDER_BEFORE && ${BOOT_ORDER_AFTER%%,*} != "${BOOT_ORDER_BEFORE%%
   rest=$(tr ',' '\n' <<<"$BOOT_ORDER_AFTER" | grep -vx "${BOOT_ORDER_BEFORE%%,*}" | paste -sd,)
   run efibootmgr --bootorder "${BOOT_ORDER_BEFORE%%,*}${rest:+,$rest}"
 fi
-trap - ERR
+trap - ERR INT TERM HUP
+ROLLBACK_ARMED=no
 [[ $DRY_RUN == 1 ]] || cp /tmp/partition-table-before.txt "$TARGET/var/log/partition-table-before-arch-minimal.txt"
 
 # ── Done ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1095,7 +1272,7 @@ trap - ERR
 step "Done"
 [[ $DRY_RUN == 1 ]] || cp "$LOG" "$TARGET/var/log/arch-minimal-install.log"
 cat <<EOF
-  Installed $(case $MODE in replace) echo "where the previous install was, on $DISK" ;; linux) echo "where $LINUX_PART$([[ -n $OS_NAME ]] && echo " ($OS_NAME)") was, on $DISK" ;; erase) echo "on the erased disk $DISK" ;; blank) echo "on the blank disk $DISK" ;; *) echo "in the unallocated space of $DISK" ;; esac). Take out the USB stick and restart.
+  Installed $(case $MODE in pick) echo "where ${DELETED_PARTITIONS[*]} were, on $DISK" ;; erase) echo "on the erased disk $DISK" ;; blank) echo "on the blank disk $DISK" ;; *) echo "in the unallocated space of $DISK" ;; esac). Take out the USB stick and restart.
   Pick "Limine" in the firmware's boot menu; whatever started first before still does.
 
   How updates work on this system, honestly:

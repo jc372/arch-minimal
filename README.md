@@ -23,14 +23,15 @@ a terminal, a file manager and Chromium). Apps come afterwards, from the desktop
   Snapdragon it also holds the firmware's own partitions (`NHLOS`, `UpdateCapsule`, `ToolsFv` and others, next to
   Windows'): if it was wiped, restore the maker's recovery image first.
 - **Only if you choose it, and type DELETE**, it can instead:
-  - **replace** a previous install made by this installer: it deletes only that install's `ARCH_EFI` and
-    `ARCH_ROOT` partitions, removes the firmware's boot entries for them, checks that every other partition is
-    unchanged, and installs in the space they used;
-  - **install over one Linux partition**, such as another distribution's (Ubuntu's): any partition with a Linux type
-    or an ext4, btrfs, xfs or f2fs file system that nothing is using, with 32 GiB once the unallocated space right
-    next to it is added. It deletes only that partition, says which system was on it (from its `os-release`, for
-    ext4), removes the firmware's boot entries for that system (`\EFI\<its id>\`; its files in the EFI partition
-    stay), checks that every other partition is unchanged, and installs in that space;
+  - **install over partitions you pick**: every partition on the disk is listed, and you tick the ones to delete,
+    side by side, such as a previous install's `ARCH_EFI` and `ARCH_ROOT` (a failed install's too), or another
+    distribution's (Ubuntu's). Only Linux partitions (a Linux type, encrypted ones included, or an ext4, btrfs, xfs or
+    f2fs file system) and EFI partitions Windows doesn't start from can be ticked; never Windows' partitions, the
+    laptop's firmware partitions or anything in use, and the list says why for each. The install gets their space
+    with the unallocated space next to them (32 GiB at least). It deletes only those partitions, removes the
+    firmware's boot entries that start from a deleted EFI partition, and those of a system it finds on them
+    (`\EFI\<its id>\`, from its `os-release`, for ext4), checks that every other partition is unchanged, and
+    installs there;
   - **erase a whole disk**, Windows and its recovery included (you also type the disk's name), but never one
     holding a Snapdragon laptop's firmware partitions (`NHLOS`, `ToolsFv`...) or any other partition that isn't
     Linux's, EFI's or Windows': the laptop may not work without them, and only its maker's recovery puts them back.
@@ -125,12 +126,12 @@ then it says the local copy is newer, which is expected).
 Any Snapdragon laptop `linux-omarchy` has a device tree for boots with Omarchy's general setup. A laptop with a
 `models/` folder also gets the initramfs modules and kernel options from a working install.
 
-Two test machines:
+Tested and passed on two machines (any other Snapdragon laptop Omarchy supports should work, but is untested):
 
 | Laptop | Chip | Settings | Tested |
 |---|---|---|---|
-| ASUS Zenbook A16 (UX3607OA) | Snapdragon X2 Elite | `models/asus-zenbook-a16` (with the SSD Gen3 cap) | 2026-12-10, as a plain Arch next to Omarchy |
-| ASUS Vivobook S15 (S5507QA) | Snapdragon X1 Plus (X1P-42-100) | General setup, plus the S15's ADSP firmware from ASUS and audio overlay (below) | 2026-12-13: install, sound and battery reporting |
+| ASUS Zenbook A16 (UX3607OA) | Snapdragon X2 Elite | `models/asus-zenbook-a16` (with the SSD Gen3 cap) | **Passed** 2026-12-13: graphical install from the ISO next to Windows and a working install, over picked partitions and into unallocated space; boots and runs the desktop |
+| ASUS Vivobook S15 (S5507QA) | Snapdragon X1 Plus (X1P-42-100) | General setup, plus the S15's ADSP firmware from ASUS and audio overlay (below) | **Passed** 2026-12-13: install from the ISO, boots, sound and battery reporting |
 
 ### Known issue: sleep
 

@@ -88,7 +88,7 @@ int main(int argc, char *argv[]) {
             window->setProperty("hostname", "zenbook");
             window->setProperty("timezone", "America/Chicago");
             // INSTALLER_DEMO_CHOICE=disk:way picks them, with the confirmation typed, as a person would.
-            // The way may itself hold a colon (linux:nvme0n1p5): the disk is what comes before the first.
+            // The way may itself hold a colon (pick:nvme0n1p17+nvme0n1p18): the disk is what comes before the first.
             const QString choice = qEnvironmentVariable("INSTALLER_DEMO_CHOICE");
             if (const qsizetype at = choice.indexOf(':'); at > 0) {
                 window->setProperty("disk", choice.left(at));

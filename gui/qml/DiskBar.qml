@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 
-// A picture of a disk: its partitions to scale. mode (free, blank, replace, linux:<partition>, erase) says what the install does:
+// A picture of a disk: its partitions to scale. mode (free, blank, pick:<partition>+..., erase) says what the install does:
 // without showNew, what it deletes is red; with showNew, the two new partitions are blue, where they'll go.
 Item {
     id: bar
@@ -23,28 +23,30 @@ Item {
             out.push({kind: "free", start: from, size: to - from})
             if (to - from >= bar.minGap && (best < 0 || to - from > out[best].size)) best = out.length - 1
         }
-        const linuxNode = mode.startsWith("linux:") ? "/dev/" + mode.slice(6) : ""
-        const deleted = p => mode === "erase" || (mode === "replace" && (p.name === "ARCH_EFI" || p.name === "ARCH_ROOT"))
-                          || p.node === linuxNode
+        // The ticked partitions (mode pick:<a>+<b>): sfdisk calls them /dev/<name>.
+        const pickedNodes = mode.startsWith("pick:") ? mode.slice(5).split("+").map(n => "/dev/" + n) : []
+        const deleted = p => mode === "erase" || pickedNodes.includes(p.node)
         if (mode === "erase" && showNew) {
             return [{kind: "new-efi", start: 0, size: 2 * 1073741824, name: "ARCH_EFI"},
                     {kind: "new-root", start: 2 * 1073741824, size: total - 2 * 1073741824, name: "ARCH_ROOT"}]
         }
         for (const p of parts) {
             gap(at, p.start)
-            if (linuxNode && showNew && deleted(p)) {
-                const efi = 2 * 1024 * 1024 * 1024
-                out.push({kind: "new-efi", start: p.start, size: efi, name: "ARCH_EFI"},
-                         {kind: "new-root", start: p.start + efi, size: p.size - efi, name: "ARCH_ROOT"})
-            } else if (mode === "replace" && showNew && deleted(p)) {
-                out.push({kind: p.name === "ARCH_EFI" ? "new-efi" : "new-root", start: p.start, size: p.size, name: p.name})
-            } else {
-                out.push({kind: deleted(p) ? "delete" : "part", start: p.start, size: p.size, name: p.name, type: p.type})
-            }
+            out.push({kind: deleted(p) ? "delete" : "part", start: p.start, size: p.size, name: p.name, type: p.type})
             at = p.start + p.size
         }
         gap(at, total)
-        if (mode === "replace" || linuxNode) return out
+        if (mode.startsWith("pick")) {
+            // After: the new partitions fill the ticked ones' space, with the unallocated space next to them.
+            const picks = (disk.pickList || []).filter(p => pickedNodes.includes("/dev/" + p.node))
+            if (!showNew || picks.length === 0) return out
+            const lo = picks[0].lo, hi = picks[picks.length - 1].hi
+            const efi = 2 * 1024 * 1024 * 1024
+            return out.filter(s => s.start + s.size <= lo || s.start >= hi)
+                      .concat([{kind: "new-efi", start: lo, size: efi, name: "ARCH_EFI"},
+                               {kind: "new-root", start: lo + efi, size: hi - lo - efi, name: "ARCH_ROOT"}])
+                      .sort((a, b) => a.start - b.start)
+        }
         if (showNew && best >= 0) {
             const free = out[best]
             const efi = 2 * 1024 * 1024 * 1024
@@ -55,6 +57,12 @@ Item {
     }
 
     Rectangle { anchors.fill: parent; radius: 6; color: theme.background; border.color: theme.line }
+    // Every segment gets at least minWidth, and the rest of the bar is shared by size, so they always add up to the
+    // bar's width. (Each one's width used to be at least 3 px on top of its share: on a Snapdragon disk, with a dozen
+    // tiny firmware partitions, the row ran past the end and the partitions there, a previous install's, were cut off.)
+    readonly property real minWidth: 4
+    readonly property real sized: segments.reduce((sum, s) => sum + s.size, 0)
+    readonly property real spare: Math.max(0, width - 4 - (segments.length - 1) - segments.length * minWidth)
     Row {
         anchors.fill: parent
         anchors.margins: 2
@@ -64,8 +72,7 @@ Item {
             model: bar.segments
             delegate: Rectangle {
                 required property var modelData
-                readonly property real share: bar.disk ? modelData.size / bar.disk.bytes : 0
-                width: Math.max(3, share * (bar.width - 4))
+                width: bar.minWidth + (bar.sized > 0 ? modelData.size / bar.sized * bar.spare : 0)
                 height: parent.height
                 radius: 4
                 color: modelData.kind === "delete" ? theme.bad

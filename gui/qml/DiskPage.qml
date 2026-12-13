@@ -2,8 +2,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Where to install, and how. Into unallocated space or a blank disk nothing is deleted. Replacing a previous install,
-// installing over a Linux partition (another distribution's) or erasing a whole disk deletes data: those open a red box saying exactly what goes, and DELETE must be typed
+// Where to install, and how. Into unallocated space or a blank disk nothing is deleted. Installing over partitions
+// you tick (every partition of the disk is listed; a previous install's ARCH_EFI and ARCH_ROOT, another
+// distribution's...) or erasing a whole disk deletes data: those open a red box saying exactly what goes, and DELETE must be typed
 // (and, to erase, the disk's name). install.sh decides which disks allow which (scan_disks), never this page.
 Step {
     id: diskPage
@@ -13,19 +14,23 @@ Step {
     readonly property var disk: window.chosenDisk()
     readonly property bool deleting: window.deleting
     readonly property bool confirmed: !deleting || (window.deleteText === "DELETE"
-        && (window.mode !== "erase" || window.eraseName === window.disk))
-    canNext: disk !== null && disk.ways.includes(window.mode) && confirmed
+        && (window.mode !== "erase" || window.eraseName === window.disk)
+        && (window.pickedWorking().length === 0 || window.deleteWorking))
+    readonly property string pickProblem: window.mode.startsWith("pick") ? window.pickProblem() : ""
+    canNext: disk !== null && window.wayOffered(disk) && pickProblem === "" && confirmed
     hint: backend.disksLoading ? "Looking at the disks…"
         : !disk ? "Pick a disk"
         : window.mode === "" ? "Pick how to install on " + disk.name
-        : !confirmed ? (window.deleteText !== "DELETE" ? "Type DELETE to confirm" : "Type the disk's name to confirm") : ""
+        : pickProblem !== "" ? pickProblem
+        : !confirmed ? (window.deleteText !== "DELETE" ? "Type DELETE to confirm"
+                        : window.mode === "erase" ? "Type the disk's name to confirm" : "Tick that you mean to delete a working install") : ""
 
     readonly property var usable: backend.disks.filter(d => d.ways.length > 0)
     onShown: list.forceActiveFocus()
     // A disk's safest way, picked when the disk is: never one that deletes. Those are chosen by the person only.
     function safest(d) { return d.ways.find(w => w === "free" || w === "blank") || "" }
     function choose(d, way) {
-        if (window.disk !== d.name || window.mode !== way) { window.deleteText = ""; window.eraseName = "" }
+        if (window.disk !== d.name || window.mode !== way) { window.deleteText = ""; window.eraseName = ""; window.deleteWorking = false }
         window.disk = d.name
         window.mode = way
     }
@@ -35,7 +40,9 @@ Step {
             const d = window.chosenDisk()
             if (!d && diskPage.usable.length) diskPage.choose(diskPage.usable[0], diskPage.safest(diskPage.usable[0]))
             // The disk changed (a failed install rolled back, say): a way it no longer offers can't stay chosen.
-            else if (d && window.mode !== "" && !d.ways.includes(window.mode)) diskPage.choose(d, diskPage.safest(d))
+            else if (d && window.mode !== "" && (!window.wayOffered(d)
+                     || window.picked().length !== (window.mode.startsWith("pick:") ? window.mode.slice(5).split("+").length : 0)))
+                diskPage.choose(d, diskPage.safest(d))
         }
     }
 
@@ -99,13 +106,11 @@ Step {
                         delegate: RadioButton {
                             required property string modelData
                             Layout.fillWidth: true          // so a long line wraps inside the card, and the button grows
-                            checked: window.mode === modelData
+                            checked: window.mode === modelData || (modelData === "pick" && window.mode.startsWith("pick"))
                             onToggled: diskPage.choose(card.modelData, modelData)
-                            readonly property var part: modelData.startsWith("linux:") ? card.modelData.linux[modelData.slice(6)] : null
-                            text: part ? "Install over " + window.partWords(part) + ", " + part.gib + " GiB: deletes it"
-                                : ({free: "Install next to what's there, in the " + card.modelData.freeGib + " GiB of unallocated space",
+                            text: ({free: "Install next to what's there, in the " + card.modelData.freeGib + " GiB of unallocated space",
                                     blank: "Install on the blank disk",
-                                    replace: "Replace the previous Arch Linux install (" + card.modelData.replaceGib + " GiB): deletes it",
+                                    pick: "Install over partitions I tick below, side by side (a previous install's ARCH_EFI and ARCH_ROOT, say): deletes them",
                                     erase: "Erase the whole disk (" + card.modelData.eraseGib + " GiB): deletes everything on it"
                                            + (card.modelData.windows ? ", Windows included" : "")})[modelData]
                             contentItem: Label {
@@ -116,6 +121,56 @@ Step {
                                 verticalAlignment: Text.AlignVCenter
                             }
                         }
+                    }
+                }
+
+                // Every partition on the disk, in the order they lie on it: those an install may take the place of
+                // can be ticked; the others say why not. Shown when installing over partitions.
+                ColumnLayout {
+                    visible: card.chosen && window.mode.startsWith("pick")
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 28
+                    spacing: 0
+                    Repeater {
+                        model: card.modelData.pickList
+                        delegate: CheckBox {
+                            required property var modelData
+                            readonly property bool ok: modelData.status === "ok"
+                            Layout.fillWidth: true
+                            enabled: ok
+                            checked: window.mode.startsWith("pick:") && window.mode.slice(5).split("+").includes(modelData.node)
+                            onToggled: {
+                                const names = window.mode.startsWith("pick:") ? window.mode.slice(5).split("+") : []
+                                const want = card.modelData.pickList.map(p => p.node)
+                                    .filter(n => n === modelData.node ? checked : names.includes(n))
+                                window.mode = want.length ? "pick:" + want.join("+") : "pick"
+                                window.deleteText = ""
+                                window.deleteWorking = false
+                            }
+                            topPadding: 2
+                            bottomPadding: 2
+                            text: modelData.node + "   " + modelData.size + "   "
+                                  + [modelData.fs, modelData.partlabel ? "\u201c" + modelData.partlabel + "\u201d" : "",
+                                     modelData.label && modelData.label !== modelData.partlabel ? "(" + modelData.label + ")" : "",
+                                     modelData.os].filter(x => x).join("  ")
+                                  + (ok ? "" : "   \u2014 " + modelData.status)
+                                  + (modelData.detail ? "\n" + modelData.detail : "")
+                            contentItem: Label {
+                                leftPadding: parent.indicator.width + parent.spacing
+                                text: parent.text
+                                color: !parent.ok ? theme.dim : parent.checked || parent.modelData.booted ? theme.bad : theme.text
+                                wrapMode: Text.Wrap
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                        }
+                    }
+                    Label {
+                        text: "Tick partitions that lie side by side. The install gets their space, with the unallocated space next to them"
+                              + (window.picked().length ? ": " + window.pickedGib() + " GiB." : ".")
+                        color: theme.dim
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                        font.pointSize: theme.normal * 0.9
                     }
                 }
 
@@ -144,13 +199,28 @@ Step {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             color: theme.text
-                            text: window.mode === "replace"
-                                ? "The previous Arch Linux install on " + card.modelData.name + " (its ARCH_EFI and ARCH_ROOT partitions, the red part of the picture) is deleted, with everything in it: that system, its users' files, its settings. Every other partition on this disk stays exactly as it is."
-                                : window.linuxPart()
-                                ? window.partWords(window.linuxPart()) + ", the red part of the picture, is deleted, with everything in it" + (window.linuxPart().os ? ": that system, its users' files, its settings. Its firmware boot entries are removed; its files in the EFI partition stay, unused" : "") + ". Every other partition on this disk stays exactly as it is."
+                            text: window.mode.startsWith("pick")
+                                ? (window.picked().length === 0 ? "Each partition you tick is deleted, with everything in it."
+                                   : window.pickedWords() + ", the red part of the picture, " + (window.picked().length > 1 ? "are" : "is") + " deleted, with everything in " + (window.picked().length > 1 ? "them" : "it") + ". The firmware's boot entries that start from them are removed. Every other partition on this disk stays exactly as it is.")
                                 : "Every partition on " + card.modelData.name + " (" + (card.modelData.model || card.modelData.size) + ") is deleted, with everything in it."
                                   + (card.modelData.windows ? " WINDOWS IS DELETED TOO, with its recovery partition (" + card.modelData.windows + "): only the laptop maker's recovery media puts it back." : "")
                                   + " A disk holding a laptop's firmware partitions is never erased."
+                        }
+                        CheckBox {
+                            visible: window.pickedWorking().length > 0
+                            checked: window.deleteWorking
+                            onToggled: window.deleteWorking = checked
+                            text: "I mean to delete a working install: the firmware starts " + window.pickedWorking().map(p => p.node).join(" and ")
+                                  + " (" + window.pickedWorking()[0]?.booted + ")"
+                            contentItem: Label {
+                                leftPadding: parent.indicator.width + parent.spacing
+                                text: parent.text
+                                color: theme.bad
+                                font.weight: Font.Bold
+                                wrapMode: Text.Wrap
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            Layout.fillWidth: true
                         }
                         Label {
                             text: "Copy anything you want to keep somewhere else first."

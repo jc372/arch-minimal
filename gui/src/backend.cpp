@@ -167,22 +167,29 @@ void Backend::loadDisks() {
                                      {"size", double(o["size"].toInteger() * sector)}, {"name", o["name"].toString()},
                                      {"type", o["type"].toString()}};
             }
-            // What can be done with it (install.sh's scan_disks): free, blank, replace, linux:<partition>, erase.
+            // What can be done with it (install.sh's scan_disks): free, blank, pick, erase.
             const QStringList ways = f.value(6) == "-" ? QStringList() : f.value(6).split(',', Qt::SkipEmptyParts);
-            // The Linux partitions it can install over: "node|GiB|fstype|label|os name", ";"-separated.
-            QVariantMap linuxParts;
+            // Every partition, in the order they lie on the disk, and whether an install may take its place:
+            // "node|lo|hi|size|fstype|partlabel|label|kind|status|os name|partner|booted|detail", ";"-separated. lo
+            // and hi in sectors; size as lsblk gives it (450M, 48G). partner: the other half of an install (an EFI
+            // partition and the root it starts), picked together or not at all. booted: the firmware boot entries
+            // that start it, a working install. detail: what identifies it, in words.
+            QVariantList pickList;
             if (f.value(10) != "-")
                 for (const QString &entry : f.value(10).split(';', Qt::SkipEmptyParts)) {
                     const QStringList e = entry.split('|');
                     const auto field = [&e](int i) { return e.value(i) == "-" ? QString() : e.value(i); };
-                    linuxParts.insert(e.value(0), QVariantMap{{"node", e.value(0)}, {"gib", e.value(1).toInt()},
-                        {"fs", field(2)}, {"label", field(3)}, {"os", field(4)}});
+                    pickList << QVariantMap{{"node", e.value(0)}, {"lo", double(e.value(1).toLongLong() * sector)},
+                        {"hi", double(e.value(2).toLongLong() * sector)}, {"size", e.value(3)},
+                        {"fs", field(4)}, {"partlabel", field(5)}, {"label", field(6)}, {"kind", e.value(7)},
+                        {"status", e.value(8)}, {"os", field(9)}, {"partner", field(10)}, {"booted", field(11)},
+                        {"detail", field(12)}};
                 }
             list << QVariantMap{{"name", name}, {"size", f[1]}, {"model", f[2] == "-" ? QString() : f[2]},
                                 {"verdict", f[3]}, {"freeGib", f[4].toInt()}, {"note", f[5]},
-                                {"ways", ways}, {"replaceGib", f.value(7).toInt()}, {"eraseGib", f.value(8).toInt()},
-                                {"eraseNote", f.value(9) == "-" ? QString() : f.value(9)},
-                                {"linux", linuxParts}, {"windows", f.value(11) == "-" ? QString() : f.value(11)},
+                                {"ways", ways}, {"eraseGib", f.value(7).toInt()},
+                                {"eraseNote", f.value(8) == "-" ? QString() : f.value(8)},
+                                {"windows", f.value(9) == "-" ? QString() : f.value(9)}, {"pickList", pickList},
                                 {"bytes", double(bytes)}, {"partitions", parts}};
         }
         m_disks = list;
