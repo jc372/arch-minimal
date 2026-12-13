@@ -143,7 +143,11 @@ the installer shows each one before writing it.
   fail on this laptop, the installer downloads the 369 MiB [ASUS board support package](https://www.asus.com/supportonly/s5507qa/helpdesk_download/).
   It verifies the archive and both replacement files before installing the pair as Linux firmware overrides.
   The installer works with BitLocker enabled and on systems without Windows. If the download or verification fails,
-  installation continues with a message. Built-in audio also needs kernel and device-tree support.
+  installation continues with a message. The live ISO and installed boot image both use the Vivobook S15 audio
+  overlay. The installed system reapplies it when the device-tree package updates and uses any sound
+  configuration already supplied by that package. Built-in sound and battery reporting were tested on the
+  S5507QA with the X1P-42-100 and Omarchy kernel 7.3.6-47. The overlay adapts the board audio configuration
+  maintained by Jens Glathe and contributors in [jglathe/linux_ms_dev_kit](https://github.com/jglathe/linux_ms_dev_kit/blob/29191d265b4969446f39216e046b0c68a8cf04aa/arch/arm64/boot/dts/qcom/x1-asus-vivobook-s15.dtsi).
 - `vulkan-freedreno` (Vulkan on the Adreno GPU).
 - Initramfs modules for the platform, and the X1's or X2's display drivers and GPU microcode, so the disk-unlock
   screen shows on the built-in panel.
