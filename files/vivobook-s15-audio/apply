@@ -1,0 +1,29 @@
+#!/bin/bash
+# Generate the Vivobook S15 X1P-42-100 device tree for the installer and system UKIs.
+set -euo pipefail
+source_dtb=$1
+output_dtb=$2
+overlay=$(dirname "$0")/audio.dtso
+
+compatibles=$(fdtget -t s "$source_dtb" / compatible)
+if [[ " $compatibles " != *" asus,vivobook-s15-x1p4 "* ]]; then
+  echo "vivobook-s15-audio: unexpected device tree: $compatibles" >&2
+  exit 1
+fi
+if fdtget -p "$source_dtb" /sound >/dev/null 2>&1; then
+  install -m 644 "$source_dtb" "$output_dtb"
+  echo "vivobook-s15-audio: using the packaged sound configuration"
+  exit 0
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+if dtc -@ -I dts -O dtb -Wno-reg_format -Wno-avoid_default_addr_size -o "$work/audio.dtbo" "$overlay" &&
+   fdtoverlay -i "$source_dtb" -o "$work/merged.dtb" "$work/audio.dtbo" &&
+   [[ $(fdtget -t s "$work/merged.dtb" /sound model) == X1E80100-ASUS-Vivobook-S15 ]]; then
+  install -m 644 "$work/merged.dtb" "$output_dtb"
+  echo "vivobook-s15-audio: applied the audio overlay"
+else
+  echo "vivobook-s15-audio: could not apply the overlay, using the packaged device tree" >&2
+  install -m 644 "$source_dtb" "$output_dtb"
+fi
