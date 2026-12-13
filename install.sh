@@ -965,7 +965,6 @@ write "$TARGET/etc/vconsole.conf" <<<"KEYMAP=us"
 pause
 
 step "9. Download and install the packages"
-# -c: use packages already on the stick (pacman verifies their signatures like downloaded ones).
 
 # The S15 X1P-42-100's packaged ADSP pair can fail authentication, leaving battery readings unavailable.
 # Download the verified replacement from ASUS without accessing the Windows volume.
@@ -1013,7 +1012,15 @@ install_vivobook_adsp() (
   say "  Installed the verified Vivobook S15 ADSP firmware from ASUS."
 )
 
-run pacstrap -c -C "$WORK/pacman.conf" -K "$TARGET" "${ALL[@]}"
+# -c: use packages already on the stick (pacman verifies their signatures like downloaded ones).
+# --disable-download-timeout: pacman otherwise gives up on a server that stalls for 10 seconds, which stopped an S15
+# install at pkgs.omarchy.org (2026-12-13). A failed try keeps what it downloaded, so the next only gets the rest.
+for try in 1 2 3; do
+  run pacstrap -c -C "$WORK/pacman.conf" -K "$TARGET" "${ALL[@]}" --disable-download-timeout && break
+  (( try < 3 )) || die "Downloading the packages failed 3 times; the error is just above. Check the network, then restart and run the installer again."
+  say "  The download failed (try $try of 3); trying again in 10 seconds."
+  sleep 10
+done
 if grep -zFqx 'asus,vivobook-s15-x1p4' /sys/firmware/devicetree/base/compatible 2>/dev/null; then
   say "  Check whether this Vivobook S15 needs an ADSP firmware update from ASUS."
   run install_vivobook_adsp || say "  Could not import the Vivobook S15 ADSP firmware. Battery readings may be unavailable."

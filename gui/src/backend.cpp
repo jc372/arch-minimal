@@ -303,7 +303,18 @@ void Backend::finished(int code) {
         const QStringList lines = m_log.split('\n', Qt::SkipEmptyParts);
         for (auto it = lines.rbegin(); it != lines.rend(); ++it)
             if (it->startsWith("install.sh: ")) { m_failure = it->mid(12); break; }
-        if (m_failure.isEmpty()) m_failure = "A command failed (exit status " + QString::number(code) + "). The details show which.";
+        // Otherwise the command's own error, such as pacman's "error: failed retrieving file ... Operation too slow":
+        // the first error line of the last group of them, which is usually the cause.
+        if (m_failure.isEmpty()) {
+            QString first;
+            for (auto it = lines.rbegin(); it != lines.rend(); ++it) {
+                const QString l = it->trimmed();
+                if (l.startsWith("error:", Qt::CaseInsensitive) || l.startsWith("ERROR:")) first = l;
+                else if (!first.isEmpty() && !l.startsWith("warning:")) break;
+            }
+            m_failure = !first.isEmpty() ? first
+                : "A command failed (exit status " + QString::number(code) + "). The log below shows which.";
+        }
     }
     emit progressChanged();
     emit stateChanged();

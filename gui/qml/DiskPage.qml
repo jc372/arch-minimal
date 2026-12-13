@@ -32,7 +32,10 @@ Step {
     Connections {
         target: backend
         function onDisksChanged() {
-            if (!window.chosenDisk() && diskPage.usable.length) diskPage.choose(diskPage.usable[0], diskPage.safest(diskPage.usable[0]))
+            const d = window.chosenDisk()
+            if (!d && diskPage.usable.length) diskPage.choose(diskPage.usable[0], diskPage.safest(diskPage.usable[0]))
+            // The disk changed (a failed install rolled back, say): a way it no longer offers can't stay chosen.
+            else if (d && window.mode !== "" && !d.ways.includes(window.mode)) diskPage.choose(d, diskPage.safest(d))
         }
     }
 

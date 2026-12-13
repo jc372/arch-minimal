@@ -9,7 +9,7 @@ Step {
          : backend.state === "failed" ? "The install stopped" : "Installing"
     subtitle: backend.state === "done" ? "Take out the USB stick (or the ISO, in a virtual machine), then restart. Pick \"Limine\" in the firmware's boot menu if it doesn't start by itself."
             : backend.state === "failed" ? backend.failure
-            : "This takes a while: most of it is downloading packages. You can watch every command under Details."
+            : "This takes a while: most of it is downloading packages. Below is every command it runs, and its output."
     canNext: false
 
     readonly property var steps: [
@@ -49,7 +49,6 @@ Step {
         Layout.maximumWidth: 900
         Layout.topMargin: 8
         spacing: 8
-        visible: !details.checked
         Repeater {
             model: installPage.steps
             delegate: Rectangle {
@@ -73,11 +72,12 @@ Step {
         }
     }
 
+    // The log, always open: what the installer is doing, every command and its output, and the error if it stops.
     ScrollView {
         id: logView
-        visible: details.checked
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.topMargin: 4
         TextArea {
             id: logText
             readOnly: true
@@ -90,31 +90,26 @@ Step {
             onTextChanged: cursorPosition = length
         }
     }
-    Item { Layout.fillHeight: true; visible: !details.checked }
 
+    // After a failure: restart and run the installer again. What this run added was removed (rollback); the disk
+    // page then shows the disk as it is now.
+    Label {
+        visible: backend.state === "failed"
+        text: "Restart the laptop with the USB stick still in, and run the installer again. The partitions this run added were removed again. The full log is in /tmp/arch-minimal-install.log until then."
+        color: theme.text
+        wrapMode: Text.Wrap
+        Layout.fillWidth: true
+    }
     RowLayout {
         spacing: 12
-        Btn { id: details; text: checked ? "Hide details" : "Details"; checkable: true }
         Item { Layout.fillWidth: true }
-        Btn {
-            text: "Start over"
-            visible: backend.state === "failed"
-            onClicked: { backend.reset(); backend.loadDisks(); window.page = 0 }
-        }
         Btn { text: "Power off"; visible: backend.state !== "running"; onClicked: backend.powerOff() }
         Btn {
             text: "Restart"
             primary: true
-            visible: backend.state === "done"
+            visible: backend.state === "done" || backend.state === "failed"
             focus: visible
             onClicked: backend.reboot()
         }
-    }
-    Label {
-        visible: backend.state === "failed"
-        text: "The full log is in /tmp/arch-minimal-install.log. Start over goes back to the first page, which also offers the text installer."
-        color: theme.dim
-        wrapMode: Text.Wrap
-        Layout.fillWidth: true
     }
 }
