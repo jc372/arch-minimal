@@ -177,6 +177,13 @@ if [[ -e $a16 ]]; then
   arch-chroot -N "$ROOT" /usr/local/bin/zenbook-a16-ssd-gen3 "${a16#"$ROOT"}" /boot/arch-minimal-a16-ssd-gen3.dtb
   dtbs=("${dtbs[@]/#"$a16"/$ROOT/boot/arch-minimal-a16-ssd-gen3.dtb}")
 fi
+# Use the same Vivobook S15 audio overlay as the installed system.
+s15=$q/x1p42100-asus-vivobook-s15.dtb
+if [[ -e $s15 ]]; then
+  arch-chroot -N "$ROOT" /bin/bash /root/arch-minimal/files/vivobook-s15-audio/apply \
+    "${s15#"$ROOT"}" /boot/arch-minimal-vivobook-s15-audio.dtb
+  dtbs=("${dtbs[@]/#"$s15"/$ROOT/boot/arch-minimal-vivobook-s15-audio.dtb}")
+fi
 printf '%s\n' "${dtbs[@]#"$ROOT"}" | as_root tee "$ROOT/etc/arch-minimal-live-dtbs.list" >/dev/null
 
 # Omarchy's Snapdragon early startup (files/qcom/README.md): on a Snapdragon laptop, start the processor that reports
