@@ -132,6 +132,12 @@ Two test machines:
 | ASUS Zenbook A16 (UX3607OA) | Snapdragon X2 Elite | `models/asus-zenbook-a16` (with the SSD Gen3 cap) | 2026-12-10, as a plain Arch next to Omarchy |
 | ASUS Vivobook S15 (S5507QA) | Snapdragon X1 Plus (X1P-42-100) | General setup, plus the S15's ADSP firmware from ASUS and audio overlay (below) | 2026-12-13: install, sound and battery reporting |
 
+### Known issue: sleep
+
+Sleep (suspend) still doesn't always work: in some cases the laptop doesn't sleep or doesn't wake properly. It can
+work for days in a row before it suddenly happens. Until that's found, restart once a day and shut down at night
+instead of sleeping.
+
 ### What every Snapdragon laptop gets
 
 These come from Omarchy's own setup (`install/hardware/qualcomm/`, MIT); the files are in `files/snapdragon`, and
