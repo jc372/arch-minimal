@@ -961,11 +961,11 @@ step "9. Download and install the packages"
 # -c: use packages already on the stick (pacman verifies their signatures like downloaded ones).
 
 # The S15 X1P-42-100's packaged ADSP pair can fail authentication, leaving battery readings unavailable.
-# Import a verified pair from Windows on this disk only. The Windows volume is mounted read-only.
+# Download the verified replacement from ASUS without accessing the Windows volume.
 install_vivobook_adsp() (
   local firmware="$TARGET/usr/lib/firmware/qcom/x1p42100/ASUSTeK/vivobook-s15"
   local override="$TARGET/usr/lib/firmware/updates/qcom/x1p42100/ASUSTeK/vivobook-s15"
-  local partition kind fs volume repository driver dtb_hash image_hash found=no
+  local dtb_hash image_hash
   dtb_hash=fa362e5079f69e3cfded06e7031263c5b8262dcb71e8fee13cabf96c4e388c6a
   image_hash=83898a0ed9153af212dc8d62383bccd4839ad5827f8f92ea123671ceee2ca205
 
@@ -979,39 +979,36 @@ install_vivobook_adsp() (
      ! -e $firmware/qcadsp8380.mbn && ! -e $firmware/qcadsp8380.mbn.zst &&
      ! -e $override ]] || return 0
 
-  volume=$(mktemp -d /run/arch-minimal-windows.XXXXXXXX) || return 1
-  trap 'if mountpoint -q "$volume"; then umount "$volume" || exit 1; fi; rmdir "$volume"' EXIT
-  while read -r partition kind fs; do
-    [[ $kind == part && $fs == ntfs ]] || continue
-    mount -t ntfs3 -o ro,noexec,nodev,nosuid "$partition" "$volume" || continue
-    repository="$volume/Windows/System32/DriverStore/FileRepository"
-    for driver in "$repository"/qcsubsys_ext_adsp8380.inf_arm64_*; do
-      [[ -f $driver/adsp_dtbs.elf && -f $driver/qcadsp8380.mbn ]] || continue
-      if (cd "$driver" && printf '%s  %s\n' "$dtb_hash" adsp_dtbs.elf "$image_hash" qcadsp8380.mbn | sha256sum --check --status); then
-        install -d "$override" || return 1
-        if ! install -m 644 "$driver/adsp_dtbs.elf" "$driver/qcadsp8380.mbn" "$override"; then
-          rm -f "$override/adsp_dtbs.elf" "$override/qcadsp8380.mbn"
-          rmdir "$override"
-          return 1
-        fi
-        found=yes
-        break
-      fi
-    done
-    umount "$volume" || return 1
-    [[ $found != yes ]] || break
-  done < <(lsblk -lnpo NAME,TYPE,FSTYPE "$DISK")
+  local archive_hash=fc30c41c0eea270e40b2f1deadf765b4a613ca155059a90d35d107ffce5d72cb
+  local url=https://dlcdnets.asus.com/pub/ASUS/nb/Image/Driver/DriverPackage/52920/SOCPackage_forWebSite_Qualcomm_Z_V1.319.8800.0_52920.exe
+  local member=QualcommBSP/Subsystem/qcsubsys_ext_adsp8380
+  local work stage=''
+  command -v 7z >/dev/null || { say "  7z is required to extract the ASUS package."; return 1; }
+  work=$(mktemp -d /tmp/arch-minimal-asus.XXXXXXXX) || return 1
+  trap 'rm -rf -- "$work"; if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
 
-  if [[ $found == yes ]]; then
-    say "  Installed the verified Vivobook S15 ADSP firmware from Windows for battery reporting."
-  else
-    say "  No readable Windows volume on this disk had the verified Vivobook S15 ADSP pair. Battery readings may be unavailable."
-  fi
+  say "  Downloading the ASUS S5507QA board support package (369 MiB) for battery reporting."
+  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 900 --retry 2 --retry-max-time 900 \
+    --output "$work/asus.exe" "$url" || return 1
+  (cd "$work" && printf '%s  asus.exe\n' "$archive_hash" | sha256sum --check) || return 1
+  7z x -bd -y "-o$work" "$work/asus.exe" "$member/adsp_dtbs.elf" "$member/qcadsp8380.mbn" || return 1
+  (cd "$work/$member" && printf '%s  %s\n' "$dtb_hash" adsp_dtbs.elf "$image_hash" qcadsp8380.mbn |
+    sha256sum --check) || return 1
+
+  # Publish both files together so a partial copy cannot override only one.
+  install -d "$(dirname "$override")" || return 1
+  stage=$(mktemp -d "$(dirname "$override")/.vivobook-s15.XXXXXXXX") || return 1
+  install -m 644 "$work/$member/adsp_dtbs.elf" "$work/$member/qcadsp8380.mbn" "$stage" || return 1
+  chmod 755 "$stage" || return 1
+  mv -T -- "$stage" "$override" || return 1
+  stage=''
+  say "  Installed the verified Vivobook S15 ADSP firmware from ASUS."
 )
 
 run pacstrap -c -C "$WORK/pacman.conf" -K "$TARGET" "${ALL[@]}"
 if grep -zFqx 'asus,vivobook-s15-x1p4' /sys/firmware/devicetree/base/compatible 2>/dev/null; then
-  say "  Check for the verified Vivobook S15 ADSP firmware on this disk's Windows volume (read-only)."
+  say "  Check whether this Vivobook S15 needs an ADSP firmware update from ASUS."
   run install_vivobook_adsp || say "  Could not import the Vivobook S15 ADSP firmware. Battery readings may be unavailable."
 fi
 # Apps & Helpers, from the stick: it opens at the first login to add apps. Built from github.com/jc372/arch-apps by
