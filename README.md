@@ -194,3 +194,9 @@ Everything runs as a normal user (QEMU with KVM):
 
 `test/verify-disk.sh` records a checksum of every partition before a test and checks them after. The VM's serial
 console goes to `build/test/<test>.log`.
+
+## License
+
+MIT (`LICENSE`). Files from other projects keep their own licenses: Omarchy's Snapdragon early startup
+(`files/qcom/`, MIT, see `files/qcom/LICENSE`) and the Vivobook S15 audio overlay (`files/vivobook-s15-audio/`,
+BSD 3-Clause, see its `LICENSE`).
