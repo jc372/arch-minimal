@@ -433,6 +433,7 @@ if [[ $SNAPDRAGON == yes ]]; then
   # The public repos come first (pacman.conf), but the X2's sound profiles (A16, A14, Slim 7x) are only in Omarchy's
   # build of alsa-ucm-conf, upstream's newer code. Asked for by repo; later updates come from whichever is newer.
   [[ $SOC == x2 ]] && SNAPDRAGON_PACKAGES+=(omarchy/alsa-ucm-conf)
+  grep -zFqx 'asus,vivobook-s15-x1p4' /sys/firmware/devicetree/base/compatible && SNAPDRAGON_PACKAGES+=(dtc)
   have_firmware() {
     local f; for f in /usr/lib/firmware{/updates,}/"$1"{,.zst,.xz}; do [[ -e $f ]] && return 0; done; return 1; }
   missing=()
@@ -911,6 +912,11 @@ elif [[ $SNAPDRAGON == yes ]]; then
   # A pacman hook writes the list again whenever linux-omarchy-dtbs changes.
   run install -Dm755 "$here/files/arch-minimal-uki-conf" "$TARGET/usr/local/bin/arch-minimal-uki-conf"
   run install -Dm644 "$here/files/05-arch-minimal-uki-conf.hook" "$TARGET/etc/pacman.d/hooks/05-arch-minimal-uki-conf.hook"
+  if grep -zFqx 'asus,vivobook-s15-x1p4' /sys/firmware/devicetree/base/compatible; then
+    vivobook_audio="$TARGET/usr/local/share/arch-minimal/vivobook-s15-audio"
+    run install -Dm755 "$here/files/vivobook-s15-audio/apply" "$vivobook_audio/apply"
+    run install -Dm644 "$here/files/vivobook-s15-audio/audio.dtso" "$vivobook_audio/audio.dtso"
+  fi
 fi
 write "$TARGET/etc/systemd/zram-generator.conf" <"$here/files/zram-generator.conf"
 if [[ $SNAPDRAGON == yes ]]; then
