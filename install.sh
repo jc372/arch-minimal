@@ -421,7 +421,7 @@ fi
 # Snapdragon: the fixes every Snapdragon laptop gets on Omarchy (files/snapdragon), and this laptop's firmware.
 # Its device tree names the signed firmware its DSPs and GPU load. linux-firmware has some; Omarchy packages the rest
 # per laptop, each package saying which folder it fills (it "provides" qcom-firmware-<folder>). Nothing is copied
-# from Windows.
+# from Windows during package selection. A Vivobook S15 firmware workaround runs after package installation.
 SNAPDRAGON_PACKAGES=()
 SOC=other
 ADSP_NOFW=no
@@ -959,7 +959,61 @@ pause
 
 step "9. Download and install the packages"
 # -c: use packages already on the stick (pacman verifies their signatures like downloaded ones).
+
+# The S15 X1P-42-100's packaged ADSP pair can fail authentication, leaving battery readings unavailable.
+# Import a verified pair from Windows on this disk only. The Windows volume is mounted read-only.
+install_vivobook_adsp() (
+  local firmware="$TARGET/usr/lib/firmware/qcom/x1p42100/ASUSTeK/vivobook-s15"
+  local override="$TARGET/usr/lib/firmware/updates/qcom/x1p42100/ASUSTeK/vivobook-s15"
+  local partition kind fs volume repository driver dtb_hash image_hash found=no
+  dtb_hash=fa362e5079f69e3cfded06e7031263c5b8262dcb71e8fee13cabf96c4e388c6a
+  image_hash=83898a0ed9153af212dc8d62383bccd4839ad5827f8f92ea123671ceee2ca205
+
+  # Apply only when the installed package supplies the pair that failed on this machine.
+  local packaged_dtb packaged_image
+  packaged_dtb=$(xz -dc "$firmware/adsp_dtbs.elf.xz" 2>/dev/null | sha256sum) || return 0
+  packaged_image=$(xz -dc "$firmware/qcadsp8380.mbn.xz" 2>/dev/null | sha256sum) || return 0
+  [[ $packaged_dtb == "e251321b394b41ae9ff79af254805aca8f5f0204907a57254976008f340d96c6  -" &&
+     $packaged_image == "d8e2d3d5403f5da9e2f5194e26920e45bfa77d93fe71fdb742c4976bf13a05f7  -" ]] || return 0
+  [[ ! -e $firmware/adsp_dtbs.elf && ! -e $firmware/adsp_dtbs.elf.zst &&
+     ! -e $firmware/qcadsp8380.mbn && ! -e $firmware/qcadsp8380.mbn.zst &&
+     ! -e $override ]] || return 0
+
+  volume=$(mktemp -d /run/arch-minimal-windows.XXXXXXXX) || return 1
+  trap 'if mountpoint -q "$volume"; then umount "$volume" || exit 1; fi; rmdir "$volume"' EXIT
+  while read -r partition kind fs; do
+    [[ $kind == part && $fs == ntfs ]] || continue
+    mount -t ntfs3 -o ro,noexec,nodev,nosuid "$partition" "$volume" || continue
+    repository="$volume/Windows/System32/DriverStore/FileRepository"
+    for driver in "$repository"/qcsubsys_ext_adsp8380.inf_arm64_*; do
+      [[ -f $driver/adsp_dtbs.elf && -f $driver/qcadsp8380.mbn ]] || continue
+      if (cd "$driver" && printf '%s  %s\n' "$dtb_hash" adsp_dtbs.elf "$image_hash" qcadsp8380.mbn | sha256sum --check --status); then
+        install -d "$override" || return 1
+        if ! install -m 644 "$driver/adsp_dtbs.elf" "$driver/qcadsp8380.mbn" "$override"; then
+          rm -f "$override/adsp_dtbs.elf" "$override/qcadsp8380.mbn"
+          rmdir "$override"
+          return 1
+        fi
+        found=yes
+        break
+      fi
+    done
+    umount "$volume" || return 1
+    [[ $found != yes ]] || break
+  done < <(lsblk -lnpo NAME,TYPE,FSTYPE "$DISK")
+
+  if [[ $found == yes ]]; then
+    say "  Installed the verified Vivobook S15 ADSP firmware from Windows for battery reporting."
+  else
+    say "  No readable Windows volume on this disk had the verified Vivobook S15 ADSP pair. Battery readings may be unavailable."
+  fi
+)
+
 run pacstrap -c -C "$WORK/pacman.conf" -K "$TARGET" "${ALL[@]}"
+if grep -zFqx 'asus,vivobook-s15-x1p4' /sys/firmware/devicetree/base/compatible 2>/dev/null; then
+  say "  Check for the verified Vivobook S15 ADSP firmware on this disk's Windows volume (read-only)."
+  run install_vivobook_adsp || say "  Could not import the Vivobook S15 ADSP firmware. Battery readings may be unavailable."
+fi
 # Apps & Helpers, from the stick: it opens at the first login to add apps. Built from github.com/jc372/arch-apps by
 # tools/build-arch-apps.sh; not from a signed repo, so its file name and checksum are shown here first.
 for package in "${APP_PACKAGES[@]}"; do
