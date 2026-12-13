@@ -63,11 +63,6 @@ stage() {
     while IFS= read -r f; do
       [[ $f == usr/lib/firmware/* && $f != */ ]] || continue
       rel=${f#usr/lib/firmware/}
-      # Only what the live system uses to start and install: the audio DSP (USB-C and battery on X1 and X2),
-      # Wi-Fi (wpss, wlanmdsp), GPU microcode, speaker amps. Not the modem (qcmpss, and qcdsp on the SDM850),
-      # the compute DSP (qccdsp, cdsp*), the sensor DSP (qcslpi) or video (qcvss): about 330 MB the ISO doesn't
-      # need. The installed system gets its laptop's whole package from [omarchy].
-      [[ ${rel##*/} =~ ^(qcmpss|qcdsp|qccdsp|cdsp|qcslpi|qcvss) ]] && continue
       key=$(folder_key "${rel%/*}")
       if grep -qxF "$key" <<<"$provides" || [[ $rel == cirrus/* ]]; then
         printf '%s\t%s\n' "$f" "firmware/$rel" >>"$tmp/own"; own=$((own + 1))

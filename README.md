@@ -45,17 +45,7 @@ arch-minimal never puts a boot loader on Windows' EFI partition, which Omarchy m
 
 ## The ISO
 
-Download it from the [latest release](https://github.com/jc372/arch-minimal/releases/latest) with its
-`.sha256`, and check it: `sha256sum -c arch-minimal-<date>.iso.sha256`. Or build it:
-
     bash build-image.sh [stable|rc]     # builds build/arch-minimal-<date>.iso, as a normal user
-
-It stays under 2 GiB (GitHub's limit for a release file) by carrying only what starting up and installing need on a
-Snapdragon laptop: the packages are downloaded during the install rather than carried on the stick; of
-linux-firmware, the Qualcomm, Atheros, Realtek, MediaTek, Broadcom and Cirrus parts (not Intel's, NVIDIA's or AMD's),
-and of its Qualcomm folders only those a supported laptop's device tree or a kernel driver names; of each laptop's
-own firmware, the audio DSP (USB-C and battery), Wi-Fi and GPU files, not the modem, compute DSP, sensor DSP or
-video. The installed system gets all of linux-firmware and its laptop's whole firmware package.
 
 One ISO for both uses, like Arch's own. In a virtual machine, start it from the CD drive (Virtual Machine Manager:
 "Local install media"). For a laptop, write it to a USB stick with any image writer (dd, GNOME Disks, balenaEtcher).
