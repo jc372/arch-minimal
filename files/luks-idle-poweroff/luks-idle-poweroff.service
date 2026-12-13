@@ -1,0 +1,10 @@
+# Powers the laptop off when nobody typed the disk passphrase in 5 minutes, so an unattended reboot (after a crash,
+# say) doesn't leave the static prompt on screen for hours: OLED panels burn in. install.sh writes the mapper name.
+[Unit]
+Description=Power off: nobody unlocked the disk
+DefaultDependencies=no
+ConditionPathExists=!/dev/mapper/@MAPPER@
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block poweroff

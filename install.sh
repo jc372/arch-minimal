@@ -438,11 +438,21 @@ elif [[ $ENCRYPT == yes ]]; then
   ROOT_OPTIONS="rd.luks.name=$LUKS_UUID=$MAPPER rd.luks.options=discard root=/dev/mapper/$MAPPER"
   write "$TARGET/etc/mkinitcpio.conf.d/10-arch-minimal.conf" <<'EOF'
 # Written by arch-minimal's install.sh: Arch's default hooks, plus sd-encrypt to unlock the disk at boot.
-HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt filesystems fsck)
+HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block sd-encrypt sd-luks-idle-poweroff filesystems fsck)
 EOF
 else
   ROOT_OPTIONS="root=UUID=$(blkid -s UUID -o value "$ROOT_DEV" || echo DRY-RUN)"
 fi
+# After a crash the laptop restarts on its own and waits at the passphrase prompt; on an OLED panel hours of a static
+# screen burn in. Both kinds of initramfs power off after 5 minutes without the passphrase (files/luks-idle-poweroff).
+# Installed even without encryption, since a laptop's tested HOOKS may list it; then it does nothing.
+say "  Power off after 5 minutes at the disk passphrase prompt (files/luks-idle-poweroff):"
+idle=$here/files/luks-idle-poweroff
+run install -Dm644 "$idle/hooks/luks-idle-poweroff" "$TARGET/etc/initcpio/hooks/luks-idle-poweroff"
+run install -Dm644 "$idle/install/luks-idle-poweroff" "$TARGET/etc/initcpio/install/luks-idle-poweroff"
+run install -Dm644 "$idle/install/sd-luks-idle-poweroff" "$TARGET/etc/initcpio/install/sd-luks-idle-poweroff"
+run install -Dm644 "$idle/luks-idle-poweroff.timer" "$TARGET/etc/initcpio/luks-idle-poweroff/luks-idle-poweroff.timer"
+sed "s/@MAPPER@/$MAPPER/" "$idle/luks-idle-poweroff.service" | write "$TARGET/etc/initcpio/luks-idle-poweroff/luks-idle-poweroff.service"
 BOOT_ORDER_BEFORE=$(efibootmgr 2>/dev/null | sed -n 's/^BootOrder: *//p')
 write "$TARGET/etc/limine-entry-tool.d/00-arch-minimal.conf" <<EOF
 # Written by arch-minimal's install.sh.

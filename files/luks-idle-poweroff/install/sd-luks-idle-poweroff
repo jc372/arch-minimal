@@ -1,0 +1,14 @@
+#!/bin/bash
+
+build() {
+    local folder=/etc/initcpio/luks-idle-poweroff
+    add_file "$folder/luks-idle-poweroff.timer" /usr/lib/systemd/system/luks-idle-poweroff.timer 644
+    add_file "$folder/luks-idle-poweroff.service" /usr/lib/systemd/system/luks-idle-poweroff.service 644
+    add_symlink /usr/lib/systemd/system/sysinit.target.wants/luks-idle-poweroff.timer ../luks-idle-poweroff.timer
+}
+
+help() {
+    cat <<HELPEOF
+For the systemd initramfs (sd-encrypt): powers off if the disk is still locked 5 minutes after the start.
+HELPEOF
+}

@@ -1,0 +1,12 @@
+#!/bin/bash
+
+build() {
+    add_runscript
+}
+
+help() {
+    cat <<HELPEOF
+Powers off if the LUKS passphrase is not entered within luks_timeout= seconds
+(kernel command line, default 300). Place before the encrypt hook.
+HELPEOF
+}

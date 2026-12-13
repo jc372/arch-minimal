@@ -1,0 +1,25 @@
+#!/usr/bin/ash
+# Powers the laptop off if the LUKS passphrase is not entered within luks_timeout seconds
+# (kernel command line, default 300). Without it the OLED panel shows the static Plymouth
+# prompt indefinitely, e.g. after an unattended crash and reboot (2026-12-12: 7.5 hours).
+# Must sit before "encrypt" in HOOKS. The cleanup hook stops the timer once the root is open.
+
+run_hook() {
+    local name timeout
+    # Nothing to unlock (no cryptdevice=), nothing to wait for.
+    [ -n "$cryptdevice" ] || return 0
+    name=${cryptdevice#*:}
+    name=${name%%:*}
+    timeout=${luks_timeout:-300}
+    (
+        sleep "$timeout"
+        [ -n "$name" ] && [ -e "/dev/mapper/$name" ] && exit 0
+        echo "luks-idle-poweroff: no passphrase after ${timeout}s, powering off"
+        poweroff -f
+    ) &
+    luks_idle_pid=$!
+}
+
+run_cleanuphook() {
+    [ -n "$luks_idle_pid" ] && kill "$luks_idle_pid" 2>/dev/null
+}

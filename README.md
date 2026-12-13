@@ -117,6 +117,10 @@ the installer shows each one before writing it.
 - Chromium draws with OpenGL ES, decodes video on the Snapdragon video chip and finds the cameras through PipeWire
   (`/etc/skel/.config/chromium-flags.conf`).
 
+Every encrypted install powers off after 5 minutes at the disk passphrase prompt if nobody types it
+(`files/luks-idle-poweroff`, both the systemd and the busybox initramfs). After a crash a laptop restarts on its own and
+would otherwise show the static prompt for hours, which burns into an OLED panel.
+
 Every install also gets compressed swap in memory (`zram-generator`, Omarchy's sizing). Not carried over from
 Omarchy: hibernation (X1 only, and involved), the NPU's device rule and the power-profile floor.
 
