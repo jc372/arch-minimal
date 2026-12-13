@@ -56,7 +56,7 @@ supports, and systemd-stub picks the one matching the laptop's firmware IDs. It 
 the ISO, which a CD drive starts through El Torito and a stick through its partition table.
 
 Started from it, the screen shows the graphical installer: a few pages (network, disk, your account, a summary),
-then the install with its progress, and every command under Details. It works with the trackpad or mouse and with the
+then the install, showing every command it runs and its output. It works with the trackpad or mouse and with the
 keyboard alone (Tab between fields, Enter goes on, Esc goes back). After 5 minutes without input the screen goes
 black, for OLED panels. The window is `gui/` (Qt Quick, drawn straight to the display, no desktop needed), and it runs
 the same `install.sh`, giving it the answers in `ANSWER_*` variables and the two passwords through a pipe, never in
@@ -123,11 +123,14 @@ then it says the local copy is newer, which is expected).
 ## Laptops
 
 Any Snapdragon laptop `linux-omarchy` has a device tree for boots with Omarchy's general setup. A laptop with a
-`models/` folder also gets the initramfs modules and kernel options from a working install:
+`models/` folder also gets the initramfs modules and kernel options from a working install.
 
-| Laptop | Settings | Tested |
-|---|---|---|
-| ASUS Zenbook A16 (UX3607OA) | `models/asus-zenbook-a16` (with the SSD Gen3 cap) | 2026-12-10, as a plain Arch next to Omarchy |
+Two test machines:
+
+| Laptop | Chip | Settings | Tested |
+|---|---|---|---|
+| ASUS Zenbook A16 (UX3607OA) | Snapdragon X2 Elite | `models/asus-zenbook-a16` (with the SSD Gen3 cap) | 2026-12-10, as a plain Arch next to Omarchy |
+| ASUS Vivobook S15 (S5507QA) | Snapdragon X1 Plus (X1P-42-100) | General setup, plus the S15's ADSP firmware from ASUS and audio overlay (below) | 2026-12-13: install, sound and battery reporting |
 
 ### What every Snapdragon laptop gets
 
