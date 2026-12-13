@@ -8,32 +8,62 @@ You get the base system, the laptop's kernel, device trees and firmware, the Lim
 one user, and a lean KDE Plasma desktop (the set the Zenbook A16 runs: Plasma, its login screen, sound, Bluetooth,
 a terminal, a file manager and Chromium). Apps come afterwards, from the desktop.
 
-## Your disk: unallocated space only
+## Your disk: unallocated space, unless you choose otherwise
 
-- It **never changes, moves, resizes or formats an existing partition**. That includes Windows, its EFI partition,
-  recovery, and any other system.
+- Normally it **never changes, moves, resizes or formats an existing partition**. That includes Windows, its EFI
+  partition, recovery, and any other system. (The two choices below that delete something are only made by you.)
 - It adds two partitions in **unallocated space** on a **GPT** disk: its own 2 GiB EFI partition and the system.
   It needs at least 32 GiB in one piece. Make room in Windows first: shrink its partition in Disk Management.
 - If no disk has that much, **it stops before changing anything**. It also refuses MBR disks, disks with anything
   mounted, and the USB stick it started from.
 - It saves the partition table before changing it. Afterwards it checks that every existing entry is unchanged,
   character for character. If any step after that fails, it removes only the two partitions it added.
+- A **completely blank** disk (no partition table, nothing on it at all), such as a virtual machine's new disk or a
+  new second drive, gets an empty GPT table first, after you confirm. A laptop's own disk is never blank. On
+  Snapdragon it also holds the firmware's own partitions (`NHLOS`, `UpdateCapsule`, `ToolsFv` and others, next to
+  Windows'): if it was wiped, restore the maker's recovery image first.
+- **Only if you choose it, and type DELETE**, it can instead:
+  - **replace** a previous install made by this installer: it deletes only that install's `ARCH_EFI` and
+    `ARCH_ROOT` partitions, removes the firmware's boot entries for them, checks that every other partition is
+    unchanged, and installs in the space they used;
+  - **install over one Linux partition**, such as another distribution's (Ubuntu's): any partition with a Linux type
+    or an ext4, btrfs, xfs or f2fs file system that nothing is using, with 32 GiB once the unallocated space right
+    next to it is added. It deletes only that partition, says which system was on it (from its `os-release`, for
+    ext4), removes the firmware's boot entries for that system (`\EFI\<its id>\`; its files in the EFI partition
+    stay), checks that every other partition is unchanged, and installs in that space;
+  - **erase a whole disk**, Windows and its recovery included (you also type the disk's name), but never one
+    holding a Snapdragon laptop's firmware partitions (`NHLOS`, `ToolsFv`...) or any other partition that isn't
+    Linux's, EFI's or Windows': the laptop may not work without them, and only its maker's recovery puts them back.
+    The installer says which partitions stop it.
+  Each shows a warning saying exactly what is deleted, and asks once more before writing.
 - Windows' EFI partition isn't touched. Arch gets its own, and its firmware boot entry goes last, so whatever
-  started first before still does. Pick "Arch Linux" in the firmware's boot menu.
+  started first before still does. Pick "Limine" in the firmware's boot menu.
 
 These rules follow Omarchy's free-space install (`omacom/omarchy-iso`, `free_space.py`). The one difference is that
 arch-minimal never puts a boot loader on Windows' EFI partition, which Omarchy may do.
 
-## The USB image
+## The ISO
 
-    bash build-image.sh [stable|rc]     # builds build/arch-minimal-<date>.img, as a normal user
+    bash build-image.sh [stable|rc]     # builds build/arch-minimal-<date>.iso, as a normal user
 
-The build needs no root and no containers. Packages go into a folder through pacstrap's unshare mode. The image is
-put together from plain files: a FAT partition with one boot image, and an ext4 live system with this repo in
-`/root/arch-minimal`. The boot image carries a device tree for each Snapdragon laptop `linux-omarchy` supports, and
-systemd-stub picks the one matching the laptop's firmware IDs. Write the image to a stick with any image writer.
+One ISO for both uses, like Arch's own. In a virtual machine, start it from the CD drive (Virtual Machine Manager:
+"Local install media"). For a laptop, write it to a USB stick with any image writer (dd, GNOME Disks, balenaEtcher).
 
-On the stick, root logs in automatically and sees how to start the installer:
+The build needs no root and no containers. Packages go into a folder through pacstrap's unshare mode, which becomes
+the live system: a squashfs with this repo in `/root/arch-minimal`, found at boot by Arch's archiso initramfs hook,
+its changes kept in memory. The boot image carries a device tree for each Snapdragon laptop `linux-omarchy`
+supports, and systemd-stub picks the one matching the laptop's firmware IDs. It sits in an EFI partition appended to
+the ISO, which a CD drive starts through El Torito and a stick through its partition table.
+
+Started from it, the screen shows the graphical installer: a few pages (network, disk, your account, a summary),
+then the install with its progress, and every command under Details. It works with the trackpad or mouse and with the
+keyboard alone (Tab between fields, Enter goes on, Esc goes back). After 5 minutes without input the screen goes
+black, for OLED panels. The window is `gui/` (Qt Quick, drawn straight to the display, no desktop needed), and it runs
+the same `install.sh`, giving it the answers in `ANSWER_*` variables and the two passwords through a pipe, never in
+the environment, a file or the log. The disk rules below are the script's, so both ways install the same system.
+
+"Text installer" on its first page, or the serial console, gives the text version, where root is logged in and sees
+how to start it:
 
     bash /root/arch-minimal/install.sh             # the install, asking before each step
     DRY_RUN=1 bash /root/arch-minimal/install.sh   # every question and command, nothing changed
@@ -138,7 +168,11 @@ Everything runs as a normal user (QEMU with KVM):
     bash test/make-test-disks.sh      # a 64 GiB disk laid out like Windows with 41 GiB free, and a full 16 GiB disk
     python3 test/vm-test.py refuse    # only the full disk: the installer must stop, and the disk must be unchanged
     python3 test/vm-test.py install   # install into the free space, boot it, unlock it, log in; Windows unchanged
-    bash test/update-image.sh         # put this checkout's installer into the newest image, without a rebuild
+    python3 test/vm-test.py blank     # as in Virtual Machine Manager: the ISO as a CD, a blank disk; install, log in
+    python3 test/vm-test.py replace   # then reinstall over that install (DELETE); install, unlock, log in
+    python3 test/vm-test.py erase     # then erase that disk (DELETE and its name); install, unlock, log in
+    python3 test/vm-test.py gui       # the same through the graphical installer: keys and clicks, screenshots
+    bash test/update-image.sh         # a new ISO with this checkout's installer, reusing the downloaded live system
 
 `test/verify-disk.sh` records a checksum of every partition before a test and checks them after. The VM's serial
 console goes to `build/test/<test>.log`.

@@ -1,0 +1,16 @@
+#!/bin/bash
+# Live system only: when a Qualcomm Wi-Fi card appears, give it board data if linux-firmware lists no entry for it
+# (ath12k-board-fallback, normally run by pacman when packages install: on the live system they were installed on
+# the build machine, which has no such card). If that added a file, start the card's driver again so it reads it:
+# the driver reads board data only when it binds.
+set -u
+dev=${1:?PCI address}
+sum() { sha256sum /var/lib/ath12k-board-fallback/installed 2>/dev/null; }
+before=$(sum)
+ath12k-board-fallback || exit 0
+[[ $(sum) == "$before" ]] && exit 0
+sys=/sys/bus/pci/devices/$dev
+[[ -e $sys ]] || exit 0
+echo "arch-minimal: board data added for $dev; starting its driver again"
+[[ -e $sys/driver ]] && echo "$dev" >"$sys/driver/unbind"
+echo "$dev" >/sys/bus/pci/drivers_probe

@@ -1,0 +1,27 @@
+#!/bin/bash
+# Starts the graphical installer. On the live system's own screen (no desktop) it draws straight to the display
+# with Qt's linuxfb, which reads the keyboard, mouse and trackpad through libinput. Exit status 3: the person picked
+# the text installer.
+set -u
+export QT_QUICK_CONTROLS_STYLE=Material
+if [[ -z ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
+  export QT_QPA_PLATFORM=linuxfb QT_QUICK_BACKEND=software
+  # Kernel messages would draw over the window.
+  dmesg -n 1 2>/dev/null || true
+  # A high-resolution panel gets everything larger, by the most that still leaves the 1280x800 the window is laid
+  # out for: 2880x1800 (Zenbook A16) and 2880x1620 get 2, 1920x1080 (Vivobook S15) gets 1.25. Steps of a quarter.
+  # The panel's size is its connected connector's first (preferred) mode; the frame buffer's, if there is none.
+  size=''
+  for connector in /sys/class/drm/card*-*; do
+    [[ $(cat "$connector/status" 2>/dev/null) == connected ]] || continue
+    size=$(head -1 "$connector/modes" 2>/dev/null) && [[ $size == *x* ]] && break
+  done
+  [[ $size == *x* ]] || size=$(tr , x </sys/class/graphics/fb0/virtual_size 2>/dev/null)
+  if [[ $size =~ ^([0-9]+)x([0-9]+) ]]; then
+    w=${BASH_REMATCH[1]} h=${BASH_REMATCH[2]}
+    q=$(( w * 4 / 1280 )); (( h * 4 / 800 < q )) && q=$(( h * 4 / 800 ))
+    (( q > 8 )) && q=8
+    if (( q > 4 )); then export QT_SCALE_FACTOR=$(( q / 4 )).$(( q % 4 * 25 )); fi
+  fi
+fi
+exec /usr/bin/arch-minimal-installer-gui "$@"

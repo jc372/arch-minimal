@@ -1,0 +1,25 @@
+# The graphical installer for the live system, built from this checkout:  cd gui/packaging && makepkg
+# (build-image.sh runs tools/build-installer-gui.sh, which runs this, and installs it into the live system.)
+pkgname=arch-minimal-installer
+pkgver=0.1.0.202612130955
+pkgrel=1
+pkgdesc="arch-minimal's graphical installer: a window in front of install.sh"
+arch=(aarch64)
+url="https://github.com/jc372/arch-minimal"
+license=(unknown)
+depends=(bash curl networkmanager qt6-base qt6-declarative inter-font ttf-dejavu)
+makedepends=(cmake)
+
+# The version, then the build's date and time: every build is newer than the last, and the window shows it.
+pkgver() {
+  printf '%s.%s' "$(sed -n 's/^project(ArchMinimalInstaller VERSION \([0-9.]*\).*/\1/p' "$startdir/../CMakeLists.txt")" "$(date +%Y%m%d%H%M)"
+}
+
+build() {
+  cmake -S "$startdir/.." -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}

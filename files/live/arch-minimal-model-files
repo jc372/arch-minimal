@@ -1,0 +1,22 @@
+#!/bin/bash
+# Live system only: this laptop's files that its firmware package puts in a shared place, such as the Zenbook A16's
+# Wi-Fi board data (ath12k/QCC2072/hw1.0/board.bin). The stick carries every laptop's, under
+# /usr/lib/arch-minimal/model-files/<folder>/ (tools/model-firmware.sh); this copies only those of the laptop whose
+# device tree names <folder>, before udev starts the drivers that read them. Other laptops' would give a card the
+# wrong radio calibration.
+set -u
+base=/usr/lib/arch-minimal/model-files
+[[ -d $base && -d /sys/firmware/devicetree/base ]] || exit 0
+# The folders the device tree's firmware names point into, as packages name them (install.sh, step 4).
+while IFS= read -r -d '' node; do
+  status=$(tr -d '\0' 2>/dev/null <"${node%/*}/status" || echo okay)
+  [[ $status == ok* ]] || continue
+  while IFS= read -r -d '' name; do
+    [[ $name == */* ]] || continue
+    key=${name%/*}; key=${key#qcom/}; key=${key//\//-}; key=${key,,}
+    [[ -d $base/$key ]] || continue
+    # Where the package itself would put them, so ath12k-board-fallback sees the laptop's own board data.
+    cp -rn "$base/$key/." /usr/lib/firmware/ && echo "arch-minimal: this laptop's own files from $key"
+  done <"$node"
+done < <(find /sys/firmware/devicetree/base -name firmware-name -print0 2>/dev/null)
+exit 0

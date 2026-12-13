@@ -12,8 +12,13 @@ https://github.com/omacom/omarchy-iso/blob/master/builder/qualcomm/README.md
 Changes from Omarchy's copies, and why:
 
 - `qcom_early_startup.hook` (their `early-startup`): the step that copies laptop-maker ADSP firmware from the ISO
-  (`qcom_startup_fetch`) is turned off. It finds an archiso medium by UUID; this stick isn't archiso and doesn't carry
-  that firmware. So an X1 or SC8280XP laptop whose ADSP firmware comes only from its maker's package keeps Omarchy's
-  "legacy path" on the stick: plug orientation goes unreported for that session. X2/Glymur laptops don't need files.
+  (`qcom_startup_fetch`) finds the ISO by its label (`archisolabel`) when the boot options give no
+  `archisosearchuuid`, as this ISO's don't. The ISO carries every laptop's ADSP firmware in
+  `arch/aarch64/qcom-firmware` (tools/model-firmware.sh `early`), so an X1 or SC8280XP laptop whose ADSP firmware
+  comes only from its maker's package gets USB-C plug orientation on the stick too. Without it, a stick on such a
+  laptop can fail to come up at all ("Error while assigning device slot ID", seen on a Vivobook S15, 2026-12-13).
+- `qcom_early_startup.hook`: when the firmware doesn't start (it crashes or times out), the boot goes on to look for
+  the stick instead of refusing to (`qcom_startup_degrade`). On a Vivobook S15 the laptop's firmware refused the
+  ADSP image (error -22) while its USB-A port worked without it (2026-12-13).
 - `qcom_early_startup.install` (their `early-startup-install`): no ISO filesystem module.
 - `qcom-early-firmware.py`: unchanged.

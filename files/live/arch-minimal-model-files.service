@@ -1,0 +1,12 @@
+[Unit]
+Description=Copy this laptop's own firmware files (live system)
+DefaultDependencies=no
+Before=systemd-udev-trigger.service sysinit.target
+ConditionPathIsDirectory=/usr/lib/arch-minimal/model-files
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/arch-minimal/arch-minimal-model-files
+
+[Install]
+WantedBy=sysinit.target
