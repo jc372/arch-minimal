@@ -8,6 +8,18 @@ You get the base system, the laptop's kernel, device trees and firmware, the Lim
 one user, and a lean KDE Plasma desktop (the set the Zenbook A16 runs: Plasma, its login screen, sound, Bluetooth,
 a terminal, a file manager and Chromium). Apps come afterwards, from the desktop.
 
+## After installing: two things to know
+
+1. **Join your network again after the first restart.** Nothing carries over from the live system: the Wi-Fi network
+   you joined to install is not saved in the new system. Click the network icon in the panel (or run `nmtui`) and
+   connect.
+2. **If USB, Wi-Fi or the system misbehaves, restart.** Snapdragon support in Linux is still young: now and then
+   USB or Wi-Fi stops working, or the laptop freezes, and a restart clears it. Sleep is the one known problem that
+   comes back ([below](#known-issue-sleep)). Fixes arrive as firmware and kernel updates from Omarchy's packages,
+   so keep up with Omarchy's update announcements and install updates regularly: `sudo pacman -Syu`, or "Update
+   everything" in Apps & Helpers. Coming soon: [Shrew](https://github.com/jc372/shrew), the system monitor in Apps &
+   Helpers, will tell you when firmware or kernel updates have arrived since your last kernel update.
+
 ## Your disk: unallocated space, unless you choose otherwise
 
 - Normally it **never changes, moves, resizes or formats an existing partition**. That includes Windows, its EFI
