@@ -43,7 +43,11 @@ LABEL=ARCHMIN_$(date +%Y%m%d)
 PACKAGES=(
   base archlinuxarm-keyring omarchy-keyring
   linux-omarchy linux-omarchy-dtbs systemd-stub-omarchy systemd-ukify mkinitcpio
-  linux-firmware linux-firmware-qcom ath12k-board-fallback
+  # linux-firmware's parts a Snapdragon laptop or a USB adapter plugged into one can use (Qualcomm, Atheros Wi-Fi,
+  # Realtek and MediaTek USB Ethernet and Wi-Fi, Broadcom, Cirrus speaker amps, the rest of "other"), not Intel's,
+  # NVIDIA's, AMD's or TI's: about 700 MB the ISO doesn't need. The installed system gets all of linux-firmware.
+  linux-firmware-qcom linux-firmware-atheros linux-firmware-realtek linux-firmware-mediatek linux-firmware-broadcom
+  linux-firmware-cirrus linux-firmware-other ath12k-board-fallback
   dtc arch-install-scripts dosfstools btrfs-progs cryptsetup e2fsprogs efibootmgr
   networkmanager iw curl less nano 7zip
   mkinitcpio-archiso squashfs-tools
@@ -56,7 +60,7 @@ die()  { printf 'build-image.sh: %s\n' "$*" >&2; exit 1; }
 as_root() { unshare --map-auto --map-root-user "$@"; }
 
 [[ $(uname -m) == aarch64 ]] || die "build on an aarch64 machine"
-for tool in pacstrap arch-chroot ukify mkfs.fat mcopy xorriso unshare; do
+for tool in pacstrap arch-chroot ukify mkfs.fat mcopy xorriso unshare dtc modinfo; do
   command -v $tool >/dev/null || die "$tool is missing"
 done
 
@@ -249,16 +253,40 @@ ukify build --linux="$kernel" --initrd="$ROOT/boot/initramfs-live.img" \
 n=$(ukify inspect "$BUILD/BOOTAA64.EFI" | grep -c '^\.dtbauto:' || true)
 (( n == ${#dtbs[@]} )) || die "the boot image has $n device trees, expected ${#dtbs[@]}"
 
+step "linux-firmware's Qualcomm folders that no supported laptop uses"
+# linux-firmware-qcom carries firmware for Qualcomm's phones, cars and boards too. The live system keeps each folder
+# a laptop's device tree in the boot image names (firmware-name, such as qcom/x1e80100/...), each one a kernel driver
+# asks for (modinfo), and the video ones; the rest (about 380 MB) stays out of the ISO. The installed system gets
+# all of linux-firmware.
+keep=$(
+  while read -r dtb; do dtc -I dtb -O dts "$ROOT$dtb" 2>/dev/null | grep -oE 'firmware-name = [^;]+' || true; done \
+    <"$ROOT/etc/arch-minimal-live-dtbs.list" | grep -oE '"qcom/[^/"]+/' | tr -d '"' || true
+  find "$ROOT/usr/lib/modules" -name '*.ko*' -exec modinfo -F firmware {} + 2>/dev/null | grep -oE '^qcom/[^/]+/' || true
+)
+keep=$(sort -u <<<"$keep")
+(( $(wc -l <<<"$keep") >= 5 )) || die "found only $(wc -l <<<"$keep") Qualcomm firmware folders the laptops use; expected more"
+dropped=()
+for dir in "$ROOT"/usr/lib/firmware/qcom/*/; do
+  name=qcom/$(basename "$dir")/
+  [[ $name == qcom/vpu*/ || $name == qcom/venus*/ ]] && continue
+  grep -qxF "$name" <<<"$keep" && continue
+  dropped+=("$(basename "$dir")")
+  as_root rm -rf "$dir"
+done
+say "  kept: $(tr '\n' ' ' <<<"$keep")"
+say "  left out: ${dropped[*]:-none}"
+
 step "ISO $IMAGE"
 ISO=$BUILD/iso
 rm -rf "$ISO" "$BUILD/efiboot.img"
 mkdir -p "$ISO/arch/aarch64" "$ISO/EFI/BOOT"
-# The live system, compressed; its boot folder's initramfs is already in the boot image. mksquashfs comes from the
+# The live system, compressed; its boot folder's initramfs is already in the boot image. Not its package cache
+# (about 900 MB): the install downloads what it needs, so the ISO stays under GitHub's 2 GiB a file. mksquashfs comes from the
 # live system itself (squashfs-tools), so building needs no package on this computer beyond those checked above.
 mksquashfs=(mksquashfs)
 command -v mksquashfs >/dev/null || mksquashfs=("$ROOT/usr/lib/ld-linux-aarch64.so.1" --library-path "$ROOT/usr/lib" "$ROOT/usr/bin/mksquashfs")
 as_root "${mksquashfs[@]}" "$ROOT" "$ISO/arch/aarch64/airootfs.sfs" -noappend -comp zstd -Xcompression-level 15 -b 1M \
-  -e boot/initramfs-live.img -quiet
+  -quiet -wildcards -e boot/initramfs-live.img 'var/cache/pacman/pkg/*'   # -e takes every argument after it
 (cd "$ISO/arch/aarch64" && sha512sum airootfs.sfs >airootfs.sha512)
 # Each laptop's ADSP firmware, which the boot image copies before it looks for the stick (USB-C on X1 laptops).
 "$here/tools/model-firmware.sh" early "$ROOT" /etc/arch-minimal-live-dtbs.list "$ISO/arch/aarch64/qcom-firmware"

@@ -6,7 +6,7 @@
 #
 # What you get: the base system, the kernel, device trees and firmware for your laptop, the Limine bootloader,
 # NetworkManager, sudo and one user, and a lean KDE Plasma desktop. Apps come later, from the desktop.
-# Packages already on the stick are used from there (the same signed files); the rest is downloaded.
+# The packages are downloaded (any the stick happens to carry are used from there: the same signed files).
 #
 # Where it comes from (each step prints this again before it is used):
 #   [omarchy]              kernel (linux-omarchy), device trees, Snapdragon firmware, laptop support packages
