@@ -45,7 +45,7 @@ PACKAGES=(
   linux-omarchy linux-omarchy-dtbs systemd-stub-omarchy systemd-ukify mkinitcpio
   linux-firmware linux-firmware-qcom ath12k-board-fallback
   dtc arch-install-scripts dosfstools btrfs-progs cryptsetup e2fsprogs efibootmgr
-  networkmanager iw curl less nano
+  networkmanager iw curl less nano 7zip
   mkinitcpio-archiso squashfs-tools
 )
 
