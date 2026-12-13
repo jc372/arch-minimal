@@ -8,7 +8,7 @@ You get the base system, the laptop's kernel, device trees and firmware, the Lim
 one user, and a lean KDE Plasma desktop (the set the Zenbook A16 runs: Plasma, its login screen, sound, Bluetooth,
 a terminal, a file manager and Chromium). Apps come afterwards, from the desktop.
 
-## After installing: two things to know
+## After installing: three things to know
 
 1. **Join your network again after the first restart.** Nothing carries over from the live system: the Wi-Fi network
    you joined to install is not saved in the new system. Click the network icon in the panel (or run `nmtui`) and
@@ -19,6 +19,13 @@ a terminal, a file manager and Chromium). Apps come afterwards, from the desktop
    so keep up with Omarchy's update announcements and install updates regularly: `sudo pacman -Syu`, or "Update
    everything" in Apps & Helpers. Coming soon: [Shrew](https://github.com/jc372/shrew), the system monitor in Apps &
    Helpers, will tell you when firmware or kernel updates have arrived since your last kernel update.
+3. **"Correctable PCIe errors" are not a failing drive.** The kernel log (and Shrew's Kernel page) can show a few
+   lines such as `nvme 0005:01:00.0: PCIe Bus Error: severity=Correctable` followed by `[12] Timeout | Transmitter |
+   Data Link Layer`. The link to the SSD had a glitch and the hardware sent the data again by itself: nothing was
+   lost, and a handful per boot is normal on these laptops for now. Shrew shows them in grey, for information. Worry
+   only if they climb into the hundreds in one boot (Shrew turns them yellow), if they come with freezes, or if the log
+   says **Uncorrected** or **Fatal**, or shows `I/O error` or the SSD resetting (Shrew turns those red): then save
+   your work, restart, and install updates.
 
 ## Your disk: unallocated space, unless you choose otherwise
 
