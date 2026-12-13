@@ -140,10 +140,10 @@ the installer shows each one before writing it.
   and `-sensors` packages. If no package has the audio DSP's firmware, its driver
   is turned off, as Omarchy does.
 - **Vivobook S15 with Snapdragon X1P-42-100.** If the installed package contains the ADSP firmware pair known to
-  fail on this laptop, the installer looks for a verified replacement pair in the Windows Driver Store on the
-  selected disk. It mounts the volume read-only and checks both SHA-256 hashes before adding Linux firmware
-  overrides. The install continues if Windows is missing, locked, or has a different driver version. This restores
-  battery reporting with the verified pair. Built-in audio also needs kernel and device-tree support.
+  fail on this laptop, the installer downloads the 369 MiB [ASUS board support package](https://www.asus.com/supportonly/s5507qa/helpdesk_download/).
+  It verifies the archive and both replacement files before installing the pair as Linux firmware overrides.
+  The installer works with BitLocker enabled and on systems without Windows. If the download or verification fails,
+  installation continues with a message. Built-in audio also needs kernel and device-tree support.
 - `vulkan-freedreno` (Vulkan on the Adreno GPU).
 - Initramfs modules for the platform, and the X1's or X2's display drivers and GPU microcode, so the disk-unlock
   screen shows on the built-in panel.
