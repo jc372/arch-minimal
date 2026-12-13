@@ -45,6 +45,17 @@ arch-minimal never puts a boot loader on Windows' EFI partition, which Omarchy m
 
 ## The ISO
 
+**Download:** [arch-minimal-20261213.iso](https://sourceforge.net/projects/arch-minimal-snapdragon/files/release1/arch-minimal-20261213.iso/download)
+(3.6 GB) and its [checksum](https://sourceforge.net/projects/arch-minimal-snapdragon/files/release1/arch-minimal-20261213.iso.sha256/download),
+from [SourceForge](https://sourceforge.net/projects/arch-minimal-snapdragon/files/). This build passed on the Zenbook A16 and
+Vivobook S15 (below). Check it before writing it to a stick:
+
+    sha256sum -c arch-minimal-20261213.iso.sha256
+    # arch-minimal-20261213.iso: OK
+    # 772af509afee5ee6efebc31f968f9f7a795192565327f54ac6f062f7f51baf57
+
+Or build it yourself:
+
     bash build-image.sh [stable|rc]     # builds build/arch-minimal-<date>.iso, as a normal user
 
 One ISO for both uses, like Arch's own. In a virtual machine, start it from the CD drive (Virtual Machine Manager:
