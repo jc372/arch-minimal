@@ -916,6 +916,7 @@ elif [[ $SNAPDRAGON == yes ]]; then
     vivobook_audio="$TARGET/usr/local/share/arch-minimal/vivobook-s15-audio"
     run install -Dm755 "$here/files/vivobook-s15-audio/apply" "$vivobook_audio/apply"
     run install -Dm644 "$here/files/vivobook-s15-audio/audio.dtso" "$vivobook_audio/audio.dtso"
+    run install -Dm644 "$here/files/vivobook-s15-audio/LICENSE" "$vivobook_audio/LICENSE"
   fi
 fi
 write "$TARGET/etc/systemd/zram-generator.conf" <"$here/files/zram-generator.conf"
