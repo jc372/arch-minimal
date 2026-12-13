@@ -137,8 +137,13 @@ the installer shows each one before writing it.
 - **Firmware packages, read from the device tree.** The live system's device tree names the signed firmware each
   DSP loads. What linux-firmware lacks is looked up in [omarchy], whose laptop packages each provide
   `qcom-firmware-<folder>` (the A16's is `asus-zenbook-a16-firmware`), with the same laptop's `-audio`, `-support`
-  and `-sensors` packages. Nothing is copied from Windows. If no package has the audio DSP's firmware, its driver
+  and `-sensors` packages. If no package has the audio DSP's firmware, its driver
   is turned off, as Omarchy does.
+- **Vivobook S15 with Snapdragon X1P-42-100.** If the installed package contains the ADSP firmware pair known to
+  fail on this laptop, the installer looks for a verified replacement pair in the Windows Driver Store on the
+  selected disk. It mounts the volume read-only and checks both SHA-256 hashes before adding Linux firmware
+  overrides. The install continues if Windows is missing, locked, or has a different driver version. This restores
+  battery reporting with the verified pair. Built-in audio also needs kernel and device-tree support.
 - `vulkan-freedreno` (Vulkan on the Adreno GPU).
 - Initramfs modules for the platform, and the X1's or X2's display drivers and GPU microcode, so the disk-unlock
   screen shows on the built-in panel.
