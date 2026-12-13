@@ -8,6 +8,11 @@ shopt -s nullglob
 dtbs=()
 for dtb in /boot/dtbs/linux-omarchy/qcom/{x1,hamoa,purwa,glymur,mahua,kalambo,sc8280xp}*.dtb; do
   [[ $dtb == *-el2.dtb ]] && continue   # EL2 variants share IDs with their base tree
+  vivobook_audio=/usr/local/share/arch-minimal/vivobook-s15-audio/apply
+  if [[ ${dtb##*/} == x1p42100-asus-vivobook-s15.dtb && -x $vivobook_audio ]]; then
+    "$vivobook_audio" "$dtb" /etc/kernel/arch-minimal-vivobook-s15-audio.dtb
+    dtb=/etc/kernel/arch-minimal-vivobook-s15-audio.dtb
+  fi
   dtbs+=("$dtb")
 done
 {
