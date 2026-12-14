@@ -89,7 +89,8 @@ sha256sum -c arch-minimal-20261213.iso.sha256
 - **Erase the whole disk** deletes everything on that drive, including Windows and recovery partitions.
   The installer only offers this option on eligible drives.
 
-Both options require you to type `DELETE`. Read the [partition safeguards and recovery notes](docs/installation.md#your-disk-unallocated-space-unless-you-choose-otherwise)
+Both options require you to type `DELETE`. If the partitions you pick include a working installation (one with
+its own EFI partition and a firmware boot entry), the installer also asks you to type `WORKING`. Read the [partition safeguards and recovery notes](docs/installation.md#your-disk-unallocated-space-unless-you-choose-otherwise)
 before choosing either one.
 
 ## Apps & Helpers
@@ -134,7 +135,7 @@ and firmware packages. Avoid partial upgrades such as running `pacman -Sy` follo
 | Model | SoC | Verified on 2026-12-13 |
 |---|---|---|
 | ASUS Zenbook A16 (UX3607OA) | Snapdragon X2 Elite | Graphical install alongside Windows, partition replacement, boot and Plasma login |
-| ASUS Vivobook S15 (S5507QA) | Snapdragon X1 Plus (X1P-42-100) | ISO install, boot, audio and battery reporting |
+| ASUS Vivobook S15 (S5507QA) | Snapdragon X Plus (X1P-42-100) | ISO install, boot, audio and battery reporting |
 
 Other models with a device tree in `linux-omarchy` use the generic configuration unless a
 [model profile](models/) exists. They remain unverified here.
