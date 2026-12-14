@@ -10,6 +10,42 @@ and Chromium. Optional applications are installed after first login.
 
 ## Install alongside Windows
 
+> [!WARNING]
+> **If you're unsure which partitions are safe to change or how to recover your machine, don't proceed.**
+> Back up your data to another drive and verify that you can restore it. You install at your own risk.
+> We take no responsibility for data loss, damage to your machine or a system that no longer boots.
+
+Snapdragon laptops often have a surprising number of small partitions. Some contain firmware the
+laptop needs to boot, including partitions named `NHLOS`, `UpdateCapsule` and `ToolsFv`. **Leave them
+alone.** Don't delete, move, resize or format them, even if Windows shows no drive letter. Leave the
+existing EFI, recovery and reserved partitions alone too.
+
+### How I set up my A16
+
+I upgraded my A16 to a 2 TB SSD. Alongside the factory system partitions, I kept Windows, set up a
+separate partition for my Linux data, gave Arch its own 2 GiB EFI partition and a root partition for
+the Arch installation, and left 50 GB unallocated to try other distros later.
+
+You can skip the separate data partition and the 50 GB reserve. The default installer uses the
+**largest contiguous block of unallocated space** on the selected disk. It takes 2 GiB for Arch's EFI
+partition and uses the rest of that block for Arch. It won't automatically set aside space for another
+distro or create a separate data partition.
+
+### Make room in Windows
+
+1. Press `Win + X` and open **Disk Management**. Find the Windows volume (usually `C:`) on the GPT disk
+   where you want to install Arch.
+2. Right-click the Windows volume and choose **Shrink Volume**. Enter the amount to free in MB.
+   For example, enter `102400` to free 100 GiB. This is how much space Windows gives up.
+3. Click **Shrink**. Check that the disk now shows at least **32 GiB** in one continuous block marked
+   **Unallocated**. Leave that space unformatted. The installer creates the Arch partitions there.
+
+If Windows won't shrink the volume enough, stop and review
+[Microsoft's guide to shrinking a volume](https://learn.microsoft.com/en-us/windows-server/storage/disk-management/shrink-a-basic-volume)
+before making any other changes.
+
+### Download and verify the ISO
+
 [Download the latest ISO](https://sourceforge.net/projects/arch-minimal-snapdragon/files/latest/download)
 or select a [dated release and its SHA-256 checksum](https://sourceforge.net/projects/arch-minimal-snapdragon/files/).
 For the 2026-12-13 release, download the
@@ -22,9 +58,14 @@ sha256sum -c arch-minimal-20261213.iso.sha256
 # Expected SHA-256: 772af509afee5ee6efebc31f968f9f7a795192565327f54ac6f062f7f51baf57
 ```
 
-1. Back up your data. In Windows Disk Management, shrink the Windows volume to leave at least **32 GiB of
-   contiguous unallocated space** on a GPT disk.
-2. Boot the USB drive in UEFI mode. Connect to the network and select the unallocated space in the installer.
+### Boot the installer
+
+1. If Windows uses BitLocker or Device Encryption, make sure you can access your recovery key from
+   another device before changing firmware settings. Changing Secure Boot can trigger a
+   [BitLocker recovery prompt](https://learn.microsoft.com/en-us/windows/security/operating-system-security/data-protection/bitlocker/recovery-process).
+2. Restart into your laptop's UEFI settings, **disable Secure Boot** and save the change. This turns
+   off boot signature checks. Boot the USB drive in UEFI mode, connect to the network and choose
+   the option to install into unallocated space.
    Both the Qt Quick interface and the text installer run [install.sh](install.sh).
 3. Review the partition plan. The default mode creates a dedicated 2 GiB EFI system partition and a root
    partition. It preserves existing partitions, including the Windows EFI partition.
