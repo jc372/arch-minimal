@@ -69,13 +69,20 @@ sha256sum -c arch-minimal-20261213.iso.sha256
    Both the Qt Quick interface and the text installer run [install.sh](install.sh).
 3. Review the partition plan. The default mode creates a dedicated 2 GiB EFI system partition and a root
    partition. It preserves existing partitions, including the Windows EFI partition.
+   **If the installer asks you to type `DELETE`, stop and go back.** Installing into unallocated
+   space never requires this. Choose the unallocated space you created in Windows.
 4. Select **Limine** in the firmware boot menu. The installer appends its boot entry to the existing boot order.
 5. Reconnect to Wi-Fi from Plasma or run `nmtui`. The live environment’s network profile does not persist.
 
-**Reinstalling can delete data.** Partition replacement deletes the selected partitions. Whole-disk erase
-also removes Windows and recovery data on eligible disks. Both modes require typing `DELETE`.
-Review the [partition safeguards and recovery notes](docs/installation.md#your-disk-unallocated-space-unless-you-choose-otherwise)
-before using either mode.
+### What if I want to replace an existing installation?
+
+- **Replace selected partitions** deletes everything on the partitions you choose. Check the list
+  carefully, especially if you keep your Linux data on a separate partition.
+- **Erase the whole disk** deletes everything on that drive, including Windows and recovery partitions.
+  The installer only offers this option on eligible drives.
+
+Both options require you to type `DELETE`. Read the [partition safeguards and recovery notes](docs/installation.md#your-disk-unallocated-space-unless-you-choose-otherwise)
+before choosing either one.
 
 ## Apps & Helpers
 
