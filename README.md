@@ -1,9 +1,14 @@
 # arch-minimal
 
-arch-minimal installs Arch Linux ARM (aarch64) with KDE Plasma on Snapdragon laptops. It is built primarily
-on [Omarchy](https://github.com/basecamp/omarchy). We use Omarchy’s Snapdragon kernel, device trees,
-firmware packages and early USB-C initialization. The disk allocation logic follows
-[Omarchy’s ISO installer](https://github.com/omacom/omarchy-iso).
+arch-minimal is a minimal Arch Linux ARM (aarch64) installer for Snapdragon laptops that provides
+a clean KDE Plasma desktop.
+
+It uses [Omarchy’s](https://github.com/basecamp/omarchy) Snapdragon kernel, device trees, firmware and
+hardware support packages, while KDE Plasma, the base system and most applications come from the
+standard Arch Linux ARM repositories.
+
+The goal is to make it easy to install a largely vanilla Arch Linux ARM system while benefiting from
+the excellent work the Omarchy team has done to bring Linux to Snapdragon laptops.
 
 The base install includes Limine, NetworkManager, SDDM, Plasma, audio, Bluetooth, a terminal, a file manager
 and Chromium. Optional applications are installed after first login.
@@ -163,7 +168,10 @@ Snapdragon firmware overrides and QEMU/KVM tests.
 
 ## Acknowledgments
 
-Thank you to the Omarchy developers for the Snapdragon enablement and installer work this project builds on.
+Thank you to the Omarchy developers for their work on Snapdragon support. We use Omarchy’s early
+USB-C initialization code, and our disk allocation logic follows
+[Omarchy’s ISO installer](https://github.com/omacom/omarchy-iso).
+
 Thanks also to the Arch Linux and Arch Linux ARM maintainers, Linux and Qualcomm platform contributors,
 the KDE and Limine teams, Jens Glathe and the Vivobook audio contributors, and the CachyOS and Bazzite
 teams for their installer designs. We appreciate everyone who maintains packages, tests hardware,
