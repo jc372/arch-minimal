@@ -74,7 +74,7 @@ sha256sum -c arch-minimal-20261213.iso.sha256
 4. **Windows may still start automatically after installation.** The installer adds a boot entry for Arch
    and keeps your current default boot option first. To start Arch, restart your laptop, open the
    one-time UEFI boot menu and select **Limine**.
-5. Reconnect to Wi-Fi from Plasma or run `nmtui`. The live environment’s network profile does not persist.
+5. Reconnect to Wi-Fi in KDE Plasma. The live environment’s network profile does not persist.
 
 ### What if I want to replace an existing installation?
 
