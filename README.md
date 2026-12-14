@@ -71,7 +71,9 @@ sha256sum -c arch-minimal-20261213.iso.sha256
    partition. It preserves existing partitions, including the Windows EFI partition.
    **If the installer asks you to type `DELETE`, stop and go back.** Installing into unallocated
    space never requires this. Choose the unallocated space you created in Windows.
-4. Select **Limine** in the firmware boot menu. The installer appends its boot entry to the existing boot order.
+4. **Windows may still start automatically after installation.** The installer adds a boot entry for Arch
+   and keeps your current default boot option first. To start Arch, restart your laptop, open the
+   one-time UEFI boot menu and select **Limine**.
 5. Reconnect to Wi-Fi from Plasma or run `nmtui`. The live environment’s network profile does not persist.
 
 ### What if I want to replace an existing installation?
