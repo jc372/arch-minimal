@@ -5,7 +5,8 @@ a clean KDE Plasma desktop.
 
 It uses [Omarchy’s](https://github.com/basecamp/omarchy) Snapdragon kernel, device trees, firmware and
 hardware support packages, while KDE Plasma, the base system and most applications come from the
-standard Arch Linux ARM repositories.
+Arch Linux ARM repositories. By default, the installer uses Omarchy-hosted snapshots of these
+repositories. You can also choose to use Arch Linux ARM’s upstream mirrors directly.
 
 The goal is to make it easy to install a largely vanilla Arch Linux ARM system while benefiting from
 the excellent work the Omarchy team has done to bring Linux to Snapdragon laptops.
