@@ -1,0 +1,93 @@
+--- a/fastrpc.c
++++ b/fastrpc.c
+@@ -271,6 +271,12 @@
+ 	bool is_work_done;
+ 	/* process updates poll memory instead of glink response */
+ 	bool is_polled;
++	/*
++	 * Set under cctx->lock by whoever owns the reference taken in
++	 * fastrpc_invoke_send(): the rpmsg response callback, or
++	 * fastrpc_reclaim_pending() when the process goes away without a reply.
++	 */
++	bool rsp_claimed;
+ 	struct kref refcount;
+ 	struct list_head node; /* list of ctxs */
+ 	struct completion work;
+@@ -1721,13 +1727,58 @@
+ 				       sc, &args[0]);
+ }
+ 
++/*
++ * Contexts whose wait was interrupted (-ERESTARTSYS, e.g. threads parked in an
++ * invoke when the process exits) or timed out stay on fl->pending, each holding
++ * a reference to fl. fastrpc_user_free() is what empties fl->pending, so fl,
++ * and with it every map, dma-buf and IOVA range of the process, is never freed.
++ *
++ * Once the DSP has released the process, nothing will touch these contexts'
++ * buffers again: drop the reference fastrpc_context_alloc() left behind, and
++ * the fastrpc_invoke_send() reference unless a response already claimed it.
++ */
++static void fastrpc_reclaim_pending(struct fastrpc_user *fl)
++{
++	struct fastrpc_channel_ctx *cctx = fl->cctx;
++	struct fastrpc_invoke_ctx *ctx, *n;
++	unsigned long flags;
++	LIST_HEAD(reclaim);
++	int count = 0;
++
++	spin_lock(&fl->lock);
++	list_splice_init(&fl->pending, &reclaim);
++	spin_unlock(&fl->lock);
++
++	list_for_each_entry_safe(ctx, n, &reclaim, node) {
++		bool own_send_ref;
++
++		list_del_init(&ctx->node);
++
++		spin_lock_irqsave(&cctx->lock, flags);
++		own_send_ref = !ctx->rsp_claimed;
++		ctx->rsp_claimed = true;
++		spin_unlock_irqrestore(&cctx->lock, flags);
++
++		if (own_send_ref)
++			fastrpc_context_put(ctx);	/* fastrpc_invoke_send() */
++		fastrpc_context_put(ctx);		/* fastrpc_context_alloc() */
++		count++;
++	}
++
++	if (count)
++		dev_dbg(fl->sctx ? fl->sctx->dev : &cctx->rpdev->dev,
++			"reclaimed %d interrupted context(s)\n", count);
++}
++
+ static int fastrpc_device_release(struct inode *inode, struct file *file)
+ {
+ 	struct fastrpc_user *fl = (struct fastrpc_user *)file->private_data;
+ 	struct fastrpc_channel_ctx *cctx = fl->cctx;
+ 	unsigned long flags;
+ 
+-	fastrpc_release_current_dsp_process(fl);
++	/* Only reclaim once the DSP has confirmed the process is gone */
++	if (!fastrpc_release_current_dsp_process(fl))
++		fastrpc_reclaim_pending(fl);
+ 
+ 	spin_lock_irqsave(&cctx->lock, flags);
+ 	list_del(&fl->user);
+@@ -2743,6 +2794,17 @@
+ 
+ 	spin_lock_irqsave(&cctx->lock, flags);
+ 	ctx = idr_find(&cctx->ctx_idr, ctxid);
++	if (ctx && FIELD_GET(FASTRPC_CTXID_SEQ_MASK, rsp->ctx) ==
++		   FIELD_GET(FASTRPC_CTXID_SEQ_MASK, ctx->ctxid)) {
++		if (ctx->rsp_claimed) {
++			/* Already reclaimed at release; nothing waits for it */
++			spin_unlock_irqrestore(&cctx->lock, flags);
++			dev_dbg(&rpdev->dev, "Late response for reclaimed ctx 0x%llx\n",
++				rsp->ctx);
++			return 0;
++		}
++		ctx->rsp_claimed = true;
++	}
+ 	spin_unlock_irqrestore(&cctx->lock, flags);
+ 
+ 	if (!ctx) {

@@ -1,0 +1,37 @@
+# The kernel's FastRPC driver with a fix for the Hexagon NPU's leaked mappings, rebuilt by DKMS for each kernel.
+# See README.md here. Build:  cd packages/fastrpc-reclaim-dkms && makepkg
+#
+# To move to a new kernel: set _kver to its stable version, update the first sha256sum (makepkg -g), check the patch
+# still applies, and set _kernel_re to match it. Until then DKMS skips other kernels and the stock driver is used.
+pkgname=fastrpc-reclaim-dkms
+_kver=7.3.6
+pkgver=${_kver}.1
+pkgrel=1
+pkgdesc="Qualcomm FastRPC kernel driver that frees an interrupted NPU client's mappings (DKMS)"
+arch=(any)
+url=https://github.com/jc372/arch-minimal/tree/main/packages/fastrpc-reclaim-dkms
+license=(GPL-2.0-only)
+depends=(dkms)
+_kernel_re='^7\.3\.6-'
+source=("fastrpc-$_kver.c::https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/plain/drivers/misc/fastrpc.c?h=v$_kver"
+        fastrpc-reclaim-pending.patch
+        dkms.conf
+        Makefile)
+sha256sums=('369509147950d26908195c5b51f40de9f535cd6199dbeef672ea8420b8b4762b'
+            '8d395d3716fdaa5d7790d4e8a9a6f611f8fa20b660f17b41fea7f13dc12df1d4'
+            'b52418a786fcee294e6962db9d30ebf87035742d3c2d3081c10a1cb8a5f634a6'
+            '79adfcabeb4b7adcd240f3455c1a1da95455892f123fdaaee81eaa48c3f92dc3')
+
+prepare() {
+  rm -rf src-tree && mkdir src-tree
+  cp "fastrpc-$_kver.c" src-tree/fastrpc.c
+  patch -d src-tree -p1 --no-backup-if-mismatch -i "$srcdir/fastrpc-reclaim-pending.patch"
+}
+
+package() {
+  local dest="$pkgdir/usr/src/fastrpc-reclaim-$pkgver"
+  install -Dm644 src-tree/fastrpc.c "$dest/fastrpc.c"
+  install -Dm644 Makefile "$dest/Makefile"
+  sed -e "s/@PKGVER@/$pkgver/" -e "s/@KERNEL_RE@/${_kernel_re//\\/\\\\}/" dkms.conf > "$dest/dkms.conf"
+  chmod 644 "$dest/dkms.conf"
+}

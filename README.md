@@ -102,6 +102,13 @@ reinstall Arch quickly and restore our usual tools without adding them all to th
 The ISO bundles `arch-apps`. It opens automatically on first login and displays the commands for each
 selection before execution. Options include browsers, editors, Tailscale, Sunshine and Steam.
 
+On the Zenbook A16 it also offers **Hexagon NPU (Zenbook A16)**, shown only on that laptop. It sets up the NPU for
+programs such as llama.cpp's Hexagon backend: [omarchy]'s `fastrpc` and the A16 firmware with the NPU's DSP shells,
+access to the NPU for your account, and a kernel driver fix built here,
+[`packages/fastrpc-reclaim-dkms`](packages/fastrpc-reclaim-dkms/README.md). Without the fix, every NPU program that is
+interrupted (Ctrl-C, a timeout) leaks its NPU mappings until the next reboot, and after a few of those new programs
+can't start on the NPU.
+
 ## Package sources and updates
 
 System updates come from the Arch Linux ARM repositories and Omarchy. For an unqualified package name,
@@ -183,4 +190,5 @@ documents workarounds and reports defects.
 
 MIT (`LICENSE`). Files from other projects keep their own licenses: Omarchy's Snapdragon early startup
 (`files/qcom/`, MIT, see `files/qcom/LICENSE`) and the Vivobook S15 audio overlay (`files/vivobook-s15-audio/`,
-BSD 3-Clause, see its `LICENSE`).
+BSD 3-Clause, see its `LICENSE`), and the FastRPC driver fix (`packages/fastrpc-reclaim-dkms/`, GPL-2.0-only, like the
+kernel file it changes).
