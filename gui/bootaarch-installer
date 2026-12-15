@@ -24,4 +24,4 @@ if [[ -z ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
     if (( q > 4 )); then export QT_SCALE_FACTOR=$(( q / 4 )).$(( q % 4 * 25 )); fi
   fi
 fi
-exec /usr/bin/arch-minimal-installer-gui "$@"
+exec /usr/bin/bootaarch-installer-gui "$@"

@@ -34,13 +34,13 @@ private:
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle("Material");
-    app.setApplicationName("arch-minimal-installer");
+    app.setApplicationName("bootaarch-installer");
     app.setApplicationDisplayName("Install Arch Linux");
     app.setApplicationVersion(QStringLiteral(INSTALLER_BUILT));
     if (QFontDatabase::families().contains("Inter")) app.setFont(QFont("Inter", app.font().pointSize()));
 
     // The installer script: INSTALLER_SCRIPT, or the copy of this repo on the live system.
-    const QString script = qEnvironmentVariable("INSTALLER_SCRIPT", "/root/arch-minimal/install.sh");
+    const QString script = qEnvironmentVariable("INSTALLER_SCRIPT", "/root/bootaarch/install.sh");
     Backend backend(script);
     ActivityFilter filter(&backend);
     app.installEventFilter(&filter);

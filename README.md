@@ -1,7 +1,8 @@
-# arch-minimal
+# bootaarch
 
-arch-minimal is a minimal Arch Linux ARM (aarch64) installer for Snapdragon laptops that provides
-a clean KDE Plasma desktop.
+a minimal Arch Linux ARM (aarch64) installer for Snapdragon laptops, with KDE Plasma
+
+Formerly arch-minimal; old links redirect here.
 
 It uses [Omarchy’s](https://github.com/basecamp/omarchy) Snapdragon kernel, device trees, firmware and
 hardware support packages, while KDE Plasma, the base system and most applications come from the
@@ -93,13 +94,13 @@ Both options require you to type `DELETE`. If the partitions you pick include a 
 its own EFI partition and a firmware boot entry), the installer also asks you to type `WORKING`. Read the [partition safeguards and recovery notes](docs/installation.md#your-disk-unallocated-space-unless-you-choose-otherwise)
 before choosing either one.
 
-## Apps & Helpers
+## Jigs (formerly Apps & Helpers)
 
 We use CachyOS and Bazzite and like how their app installers let us select software after setup.
-We built [Apps & Helpers](https://github.com/jc372/arch-apps) to combine those workflows so we can
+We built [Jigs](https://github.com/thinhammer/jigs) to combine those workflows so we can
 reinstall Arch quickly and restore our usual tools without adding them all to the base image.
 
-The ISO bundles `arch-apps`. It opens automatically on first login and displays the commands for each
+The ISO bundles `jigs`. It opens automatically on first login and displays the commands for each
 selection before execution. Options include browsers, editors, Tailscale, Sunshine and Steam.
 
 On the Zenbook A16 it also offers **Hexagon NPU (Zenbook A16)**, shown only on that laptop. It sets up the NPU for
@@ -134,7 +135,7 @@ provide newer packages than those tested with the selected kernel. Neither choic
 **Snapdragon X2 audio exception.** The installer explicitly requests `omarchy/alsa-ucm-conf` for X2 sound
 profiles. A local-version-newer warning is expected until Arch Linux ARM publishes a newer build.
 
-Run `sudo pacman -Syu` or select **Update everything** in Apps & Helpers. A full upgrade includes kernel
+Run `sudo pacman -Syu` or select **Update everything** in Jigs. A full upgrade includes kernel
 and firmware packages. Avoid partial upgrades such as running `pacman -Sy` followed by a single package install.
 
 ## Hardware validation
@@ -148,9 +149,9 @@ Other models with a device tree in `linux-omarchy` use the generic configuration
 [model profile](models/) exists. They remain unverified here.
 
 The [compatibility list](docs/hardware.md) has the details for each laptop, feature by feature. If you run Linux on a
-Snapdragon laptop, with arch-minimal or any other distribution, please add yours: `bash tools/hardware-report.sh`
+Snapdragon laptop, with bootaarch or any other distribution, please add yours: `bash tools/hardware-report.sh`
 gathers the details (it only reads your system and leaves out serial numbers, addresses and names) and prints a link
-to a [hardware report](https://github.com/jc372/arch-minimal/issues/new?template=hardware-report.yml) with them filled in.
+to a [hardware report](https://github.com/thinhammer/bootaarch/issues/new?template=hardware-report.yml) with them filled in.
 
 ## Known issues
 
@@ -165,17 +166,17 @@ to a [hardware report](https://github.com/jc372/arch-minimal/issues/new?template
 
 ## Reporting defects
 
-Please [send defects and installation issues to me here](https://github.com/jc372/arch-minimal/issues/new).
+Please [send defects and installation issues to me here](https://github.com/thinhammer/bootaarch/issues/new).
 Include the laptop model and SoC, ISO date, repository channel and mirror choice, steps to reproduce,
-and expected and observed behavior. For installer failures, copy `/tmp/arch-minimal-install.log` from the
+and expected and observed behavior. For installer failures, copy `/tmp/bootaarch-install.log` from the
 live system before rebooting. For runtime failures, include `uname -r` and relevant kernel log entries.
 Remove personal information and credentials before posting.
 
 ## Build and test
 
 Run `bash build-image.sh stable` or `bash build-image.sh rc` as a regular user. The build expects an
-[arch-apps](https://github.com/jc372/arch-apps) checkout alongside this repository and writes
-`build/arch-minimal-<date>.iso`.
+[jigs](https://github.com/thinhammer/jigs) checkout alongside this repository and writes
+`build/bootaarch-<date>.iso`.
 
 See the [technical reference](docs/installation.md) for disk handling, text-mode dry runs, ISO boot flow,
 Snapdragon firmware overrides and QEMU/KVM tests.

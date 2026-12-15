@@ -10,7 +10,7 @@
 #   bash tools/hardware-report.sh --no-link  # the report only
 
 set -uo pipefail
-REPO=jc372/arch-minimal
+REPO=thinhammer/bootaarch
 
 read_dt() { [[ -r $1 ]] && tr '\0' '\n' <"$1"; }
 dmi()     { local v; v=$(cat "/sys/class/dmi/id/$1" 2>/dev/null) && [[ -n $v ]] && echo "$v"; }
@@ -41,7 +41,7 @@ desktop=${XDG_CURRENT_DESKTOP:-unknown}
 have plasmashell && desktop="$desktop, $(plasmashell --version 2>/dev/null)"
 session=${XDG_SESSION_TYPE:-unknown}
 
-# arch-minimal writes the channel into pacman.conf and the Arch Linux ARM source into the mirrorlist.
+# bootaarch writes the channel into pacman.conf and the Arch Linux ARM source into the mirrorlist.
 channel=$(sed -n 's|^Server *= *https://pkgs.omarchy.org/\([a-z]*\)/.*|\1|p' /etc/pacman.conf 2>/dev/null | head -1)
 mirror=$(grep -m1 '^Server' /etc/pacman.d/mirrorlist 2>/dev/null)
 case $mirror in

@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing. Reports from any distribution are welcome (arch-minimal, Omarchy, Ubuntu, Fedora...), not only arch-minimal.
+        Thanks for testing. Reports from any distribution are welcome (bootaarch, Omarchy, Ubuntu, Fedora...), not only bootaarch.
 
         The quickest way: run `bash tools/hardware-report.sh` from a checkout of this repo (read it first, it only reads your system).
         It fills in the report below and prints a link that opens this form with it. Then check each line and add what it couldn't test.
@@ -51,8 +51,8 @@ body:
     attributes:
       label: How did you install?
       options:
-        - arch-minimal ISO
-        - arch-minimal install.sh from another live system
+        - bootaarch ISO
+        - bootaarch install.sh from another live system
         - Omarchy
         - Another distribution (say which in the report)
     validations:

@@ -3,14 +3,14 @@
 # containers: packages go into a folder through pacstrap's unshare mode, and the disk image is put together from
 # plain files.
 #
-#   bash build-image.sh [stable|rc]            writes build/arch-minimal-<date>.iso
-#   bash build-image.sh [stable|rc] --repack   the same, reusing build/root: this repo's files, Apps & Helpers and the
+#   bash build-image.sh [stable|rc]            writes build/bootaarch-<date>.iso
+#   bash build-image.sh [stable|rc] --repack   the same, reusing build/root: this repo's files, Jigs and the
 #                                              boot image are put in again, and missing packages added
 #
 # One ISO for both uses, as Arch's own: a virtual machine starts it from its CD drive (Virtual Machine Manager's
 # "Local install media"), and written to a USB stick with any image writer (dd, GNOME Disks, balenaEtcher) it starts
 # from the stick. Inside:
-#   arch/aarch64/airootfs.sfs   the live system (squashfs), with this repo in /root/arch-minimal; Arch's archiso
+#   arch/aarch64/airootfs.sfs   the live system (squashfs), with this repo in /root/bootaarch; Arch's archiso
 #                               initramfs hook finds it by the ISO's label and runs it with its changes in memory.
 #                               It carries every Snapdragon laptop's own firmware (tools/model-firmware.sh)
 #   arch/aarch64/qcom-firmware  each laptop's ADSP firmware, which the boot image copies before it looks for the
@@ -35,7 +35,7 @@ for argument in "$@"; do
 done
 BUILD=$here/build
 ROOT=$BUILD/root
-IMAGE=$BUILD/arch-minimal-$(date +%Y%m%d).iso
+IMAGE=$BUILD/bootaarch-$(date +%Y%m%d).iso
 # The ISO's volume label, which the boot options name so the live system finds its own ISO: unique per build day.
 LABEL=ARCHMIN_$(date +%Y%m%d)
 
@@ -92,20 +92,20 @@ step "Every Snapdragon laptop's own firmware"
 # From [omarchy]'s per-laptop packages, in a folder of its own, so the stick works on any laptop Omarchy supports
 # (tools/model-firmware.sh says how each laptop gets only its own files).
 "$here/tools/model-firmware.sh" stage "$ROOT" "$BUILD/pacman.conf" "$here/build/model-firmware-cache"
-as_root install -Dm0755 -t "$ROOT/usr/lib/arch-minimal" "$here/files/live/arch-minimal-model-files" \
-  "$here/files/live/arch-minimal-wifi-board"
-as_root install -Dm0644 -t "$ROOT/usr/lib/systemd/system" "$here/files/live/arch-minimal-model-files.service" \
-  "$here/files/live/arch-minimal-wifi-board@.service"
-as_root install -Dm0644 -t "$ROOT/usr/lib/udev/rules.d" "$here/files/live/90-arch-minimal-wifi-board.rules"
+as_root install -Dm0755 -t "$ROOT/usr/lib/bootaarch" "$here/files/live/bootaarch-model-files" \
+  "$here/files/live/bootaarch-wifi-board"
+as_root install -Dm0644 -t "$ROOT/usr/lib/systemd/system" "$here/files/live/bootaarch-model-files.service" \
+  "$here/files/live/bootaarch-wifi-board@.service"
+as_root install -Dm0644 -t "$ROOT/usr/lib/udev/rules.d" "$here/files/live/90-bootaarch-wifi-board.rules"
 as_root mkdir -p "$ROOT/etc/systemd/system/sysinit.target.wants"
-as_root ln -sf /usr/lib/systemd/system/arch-minimal-model-files.service \
-  "$ROOT/etc/systemd/system/sysinit.target.wants/arch-minimal-model-files.service"
+as_root ln -sf /usr/lib/systemd/system/bootaarch-model-files.service \
+  "$ROOT/etc/systemd/system/sysinit.target.wants/bootaarch-model-files.service"
 
 step "Live settings"
 as_root sh -s "$ROOT" "$CHANNEL" "$MIRROR" <<'EOF'
 set -eu
 root=$1
-echo arch-minimal >"$root/etc/hostname"
+echo bootaarch >"$root/etc/hostname"
 echo "Server = $3" >"$root/etc/pacman.d/mirrorlist"
 echo LANG=C.UTF-8 >"$root/etc/locale.conf"
 # Root logs in without a password on the screen and the serial port, and is greeted by the installer.
@@ -120,40 +120,40 @@ ln -sf /usr/lib/systemd/system/NetworkManager.service "$root/etc/systemd/system/
 cat >"$root/root/.bash_profile" <<'PROFILE'
 # On the screen (tty1) the graphical installer starts by itself. Leaving it for the text installer (exit status 3),
 # or a screen it can't draw on, lands here with the text below. The serial console always gets the text.
-if [[ $(tty) == /dev/tty1 && -z ${ARCHMIN_GUI_TRIED:-} ]] && command -v arch-minimal-installer >/dev/null; then
+if [[ $(tty) == /dev/tty1 && -z ${ARCHMIN_GUI_TRIED:-} ]] && command -v bootaarch-installer >/dev/null; then
   export ARCHMIN_GUI_TRIED=1
-  arch-minimal-installer
+  bootaarch-installer
   status=$?
   clear
   (( status == 3 )) || echo "  The graphical installer stopped (exit status $status). The text installer does the same:"
 fi
 cat <<'WELCOME'
 
-  arch-minimal live system
+  bootaarch live system
 
   This installs a minimal Arch Linux ARM into the unallocated space of a disk. It never changes, moves or
   formats an existing partition, and stops if there isn't enough unallocated space.
 
-  The installer is one script you can read first:  less /root/arch-minimal/install.sh
-  The window for it, again:                       arch-minimal-installer
+  The installer is one script you can read first:  less /root/bootaarch/install.sh
+  The window for it, again:                       bootaarch-installer
 
   Connect to Wi-Fi if you need to:  nmtui
-  Start the installer:              bash /root/arch-minimal/install.sh
-  Try it without changing anything: DRY_RUN=1 bash /root/arch-minimal/install.sh
+  Start the installer:              bash /root/bootaarch/install.sh
+  Try it without changing anything: DRY_RUN=1 bash /root/bootaarch/install.sh
 
 WELCOME
 PROFILE
 EOF
-as_root rm -rf "$ROOT/root/arch-minimal"
-as_root mkdir -p "$ROOT/root/arch-minimal"
-tar -C "$here" --exclude=./build --exclude=./.git --exclude=./gui/packaging/src --exclude=./gui/packaging/pkg -cf - . | as_root tar -C "$ROOT/root/arch-minimal" -xf -
+as_root rm -rf "$ROOT/root/bootaarch"
+as_root mkdir -p "$ROOT/root/bootaarch"
+tar -C "$here" --exclude=./build --exclude=./.git --exclude=./gui/packaging/src --exclude=./gui/packaging/pkg -cf - . | as_root tar -C "$ROOT/root/bootaarch" -xf -
 # The graphical installer, a window in front of install.sh (gui/), into the live system itself.
 "$here/tools/build-installer-gui.sh" >/dev/null 2>"$here/build/installer-gui-build.log"
 # Not --needed: a rebuilt package must replace the one a reused live system already has.
-pacstrap -N -C "$BUILD/pacman.conf" -U "$ROOT" "$here"/build/packages/arch-minimal-installer-*.pkg.tar.zst
-# The Apps & Helpers package the installer adds to the new system (tools/build-arch-apps.sh made it).
-"$here/tools/build-arch-apps.sh" >/dev/null 2>"$here/build/arch-apps-build.log"
-as_root install -Dm644 -t "$ROOT/root/arch-minimal/packages" "$here"/build/packages/arch-apps-*.pkg.tar.zst
+pacstrap -N -C "$BUILD/pacman.conf" -U "$ROOT" "$here"/build/packages/bootaarch-installer-*.pkg.tar.zst
+# The Jigs package the installer adds to the new system (tools/build-jigs.sh made it).
+"$here/tools/build-jigs.sh" >/dev/null 2>"$here/build/jigs-build.log"
+as_root install -Dm644 -t "$ROOT/root/bootaarch/packages" "$here"/build/packages/jigs-*.pkg.tar.zst
 
 step "Boot image"
 # The device trees the boot image carries: Omarchy's live list (omarchy-iso builder/qualcomm/live-uki.sh). systemd-stub
@@ -174,17 +174,17 @@ shopt -u nullglob
 a16=$q/glymur-asus-zenbook-a16-ux3607oa.dtb
 if [[ -e $a16 ]]; then
   as_root install -m0755 "$here/models/asus-zenbook-a16/etc/kernel/zenbook-a16-ssd-gen3" "$ROOT/usr/local/bin/"
-  arch-chroot -N "$ROOT" /usr/local/bin/zenbook-a16-ssd-gen3 "${a16#"$ROOT"}" /boot/arch-minimal-a16-ssd-gen3.dtb
-  dtbs=("${dtbs[@]/#"$a16"/$ROOT/boot/arch-minimal-a16-ssd-gen3.dtb}")
+  arch-chroot -N "$ROOT" /usr/local/bin/zenbook-a16-ssd-gen3 "${a16#"$ROOT"}" /boot/bootaarch-a16-ssd-gen3.dtb
+  dtbs=("${dtbs[@]/#"$a16"/$ROOT/boot/bootaarch-a16-ssd-gen3.dtb}")
 fi
 # Use the same Vivobook S15 audio overlay as the installed system.
 s15=$q/x1p42100-asus-vivobook-s15.dtb
 if [[ -e $s15 ]]; then
-  arch-chroot -N "$ROOT" /bin/bash /root/arch-minimal/files/vivobook-s15-audio/apply \
-    "${s15#"$ROOT"}" /boot/arch-minimal-vivobook-s15-audio.dtb
-  dtbs=("${dtbs[@]/#"$s15"/$ROOT/boot/arch-minimal-vivobook-s15-audio.dtb}")
+  arch-chroot -N "$ROOT" /bin/bash /root/bootaarch/files/vivobook-s15-audio/apply \
+    "${s15#"$ROOT"}" /boot/bootaarch-vivobook-s15-audio.dtb
+  dtbs=("${dtbs[@]/#"$s15"/$ROOT/boot/bootaarch-vivobook-s15-audio.dtb}")
 fi
-printf '%s\n' "${dtbs[@]#"$ROOT"}" | as_root tee "$ROOT/etc/arch-minimal-live-dtbs.list" >/dev/null
+printf '%s\n' "${dtbs[@]#"$ROOT"}" | as_root tee "$ROOT/etc/bootaarch-live-dtbs.list" >/dev/null
 
 # Omarchy's Snapdragon early startup (files/qcom/README.md): on a Snapdragon laptop, start the processor that reports
 # USB-C plug orientation before looking for the stick. It must be the last hook.
@@ -215,7 +215,7 @@ COMPRESSION_OPTIONS=(-T0 -19)
 EOF
 as_root cp "$BUILD/mkinitcpio-live.conf" "$ROOT/etc/mkinitcpio-live.conf"
 kver=$(basename "$(ls -d "$ROOT"/usr/lib/modules/*/ | head -1)")
-arch-chroot -N "$ROOT" env OMARCHY_QCOM_DTBS_FILE=/etc/arch-minimal-live-dtbs.list \
+arch-chroot -N "$ROOT" env OMARCHY_QCOM_DTBS_FILE=/etc/bootaarch-live-dtbs.list \
   mkinitcpio -c /etc/mkinitcpio-live.conf -k "$kver" -g /boot/initramfs-live.img
 kernel=$ROOT/boot/vmlinuz-linux-omarchy
 [[ -s $ROOT/usr/lib/modules/$kver/vmlinuz.efi ]] && kernel=$ROOT/usr/lib/modules/$kver/vmlinuz.efi
@@ -240,7 +240,7 @@ cmdline+=" iommu.passthrough=0 systemd.tpm2_wait=0"
 cmdline+=" loglevel=4"
 cmdline+=" modprobe.blacklist=qcom_q6v5_pas omarchy.qcom_early=1 console=tty0 console=ttyAMA0,115200"
 # Every laptop's own firmware (tools/model-firmware.sh): the kernel looks there too.
-cmdline+=" firmware_class.path=/usr/lib/arch-minimal/firmware"
+cmdline+=" firmware_class.path=/usr/lib/bootaarch/firmware"
 say "  $(basename "$kernel"), live initramfs, ${#dtbs[@]} device trees"
 ukify build --linux="$kernel" --initrd="$ROOT/boot/initramfs-live.img" \
   --stub="$ROOT/usr/lib/systemd-stub-omarchy/linuxaa64.efi.stub" --hwids="$ROOT/usr/lib/systemd/boot/hwids/aa64" \
@@ -261,7 +261,7 @@ as_root "${mksquashfs[@]}" "$ROOT" "$ISO/arch/aarch64/airootfs.sfs" -noappend -c
   -e boot/initramfs-live.img -quiet
 (cd "$ISO/arch/aarch64" && sha512sum airootfs.sfs >airootfs.sha512)
 # Each laptop's ADSP firmware, which the boot image copies before it looks for the stick (USB-C on X1 laptops).
-"$here/tools/model-firmware.sh" early "$ROOT" /etc/arch-minimal-live-dtbs.list "$ISO/arch/aarch64/qcom-firmware"
+"$here/tools/model-firmware.sh" early "$ROOT" /etc/bootaarch-live-dtbs.list "$ISO/arch/aarch64/qcom-firmware"
 cp "$BUILD/BOOTAA64.EFI" "$ISO/EFI/BOOT/BOOTAA64.EFI"
 # The EFI partition: just big enough for the boot image, plus room for FAT's own tables.
 efi_kib=$(( $(stat -c %s "$BUILD/BOOTAA64.EFI") / 1024 + 8192 ))
@@ -272,7 +272,7 @@ rm -f "$IMAGE"
 # Arch's archiso layout for a UEFI-only ISO: the EFI partition appended after the ISO file system, listed in a GPT for
 # a USB stick and as the El Torito EFI boot image for a CD drive.
 xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames -joliet -joliet-long -rational-rock \
-  -volid "$LABEL" -appid "arch-minimal live system" -publisher "arch-minimal" \
+  -volid "$LABEL" -appid "bootaarch live system" -publisher "bootaarch" \
   -partition_offset 16 -append_partition 2 C12A7328-F81F-11D2-BA4B-00A0C93EC93B "$BUILD/efiboot.img" \
   -appended_part_as_gpt -e --interval:appended_partition_2:all:: -no-emul-boot \
   -output "$IMAGE" "$ISO" 2>&1 | grep -vE '^xorriso : (UPDATE|NOTE)' | sed 's/^/  /' || true

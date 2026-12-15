@@ -101,7 +101,7 @@ Step {
                  ? "The partitions this run added were removed again (the log says how that went). "
                  : backend.log.includes("sfdisk --append") ? "Check the disk page when it starts: it shows what is on the disk now. "
                  : "Nothing on the disk was changed. ")
-              + "The full log is in /tmp/arch-minimal-install.log until then."
+              + "The full log is in /tmp/bootaarch-install.log until then."
         color: theme.text
         wrapMode: Text.Wrap
         Layout.fillWidth: true

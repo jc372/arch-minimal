@@ -6,17 +6,17 @@
 #       Downloads every per-laptop firmware package in [omarchy] (the *-firmware ones: each laptop's DSP, GPU and
 #       modem firmware, which only its maker may distribute and linux-firmware doesn't have) into CACHE, and lays
 #       their files out in the live system ROOT:
-#         /usr/lib/arch-minimal/firmware/       the files in each laptop's own folder (qcom/<chip>/<maker>/<model>/),
+#         /usr/lib/bootaarch/firmware/       the files in each laptop's own folder (qcom/<chip>/<maker>/<model>/),
 #                                               plus files named for one card (Cirrus speaker amps). The live boot
 #                                               options add it to the kernel's firmware search (firmware_class.path):
 #                                               a laptop's device tree names only its own folder, so each laptop
 #                                               loads its own files and never another's.
-#         /usr/lib/arch-minimal/model-files/<folder>/
+#         /usr/lib/bootaarch/model-files/<folder>/
 #                                               files a package puts in a shared place, such as the Zenbook A16's
 #                                               Wi-Fi board data (ath12k/QCC2072/hw1.0/board.bin): applied at boot
 #                                               only on the laptop whose device tree names <folder>
-#                                               (files/live/arch-minimal-model-files).
-#         /usr/lib/arch-minimal/model-firmware.txt   which packages and versions, for the record
+#                                               (files/live/bootaarch-model-files).
+#         /usr/lib/bootaarch/model-firmware.txt   which packages and versions, for the record
 #       Nothing goes into /usr/lib/firmware itself, so the installer still sees which firmware the installed system
 #       needs, and installs those packages from [omarchy] (install.sh, step 4).
 #
@@ -29,7 +29,7 @@ die() { printf 'model-firmware.sh: %s\n' "$*" >&2; exit 1; }
 as_root() { unshare --map-auto --map-root-user "$@"; }
 
 # A firmware folder's name as a package "provides" it: qcom-firmware-<folder>, without qcom/, / as -, lower case.
-# install.sh and files/live/arch-minimal-model-files use the same rule.
+# install.sh and files/live/bootaarch-model-files use the same rule.
 folder_key() { local k=${1#qcom/}; k=${k//\//-}; printf '%s' "${k,,}"; }
 
 stage() {
@@ -49,7 +49,7 @@ stage() {
   done
   mapfile -t files < <(pacman --config "$conf" --dbpath "$db" -Sp --print-format '%f' "${packages[@]}")
 
-  local out=$root/usr/lib/arch-minimal
+  local out=$root/usr/lib/bootaarch
   as_root rm -rf "$out/firmware" "$out/model-files" "$out/model-firmware.txt"
   local tmp; tmp=$(mktemp -d); trap 'as_root rm -rf "$tmp"' RETURN
   local file name version provides f rel key own=0 shared=0
@@ -103,8 +103,8 @@ early() {
     [[ -n $name ]] || continue
     for s in '' .xz .zst; do
       [[ -f $root/usr/lib/firmware/$name$s ]] && continue 2   # linux-firmware has it: the boot image carries it
-      if [[ -f $root/usr/lib/arch-minimal/firmware/$name$s ]]; then
-        install -Dm0644 "$root/usr/lib/arch-minimal/firmware/$name$s" "$dest/$name$s"
+      if [[ -f $root/usr/lib/bootaarch/firmware/$name$s ]]; then
+        install -Dm0644 "$root/usr/lib/bootaarch/firmware/$name$s" "$dest/$name$s"
         (cd "$dest" && sha256sum "$name$s" >>SHA256SUMS)
         n=$((n + 1))
         continue 2

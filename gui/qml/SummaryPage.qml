@@ -30,7 +30,7 @@ Step {
                 ["User", window.user + " (with sudo)"],
                 ["Computer name", window.hostname],
                 ["Time zone", window.timezone],
-                ["Desktop", "KDE Plasma, lean: Apps & Helpers opens at the first login to add more"],
+                ["Desktop", "KDE Plasma, lean: Jigs opens at the first login to add more"],
                 ["Packages from", "Arch Linux ARM (" + (window.armSource === "snapshot" ? "Omarchy's tested copy" : "official mirrors")
                     + "), and Omarchy " + window.channel + " for the kernel and laptop support"]
             ]

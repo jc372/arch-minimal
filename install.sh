@@ -1,5 +1,5 @@
 #!/bin/bash
-# arch-minimal: install Arch Linux ARM with a lean KDE Plasma desktop on a Snapdragon laptop, one step at a time.
+# bootaarch: install Arch Linux ARM with a lean KDE Plasma desktop on a Snapdragon laptop, one step at a time.
 #
 # Where: only into unallocated space. Existing partitions (Windows, recovery, other systems) are never changed,
 # and if there isn't enough unallocated space it stops before changing anything.
@@ -13,7 +13,7 @@
 #   [core] [extra] [alarm] everything else, from Arch Linux ARM, through the mirror you choose
 #
 # Every command that changes something is printed before it runs, and the whole run is logged to
-# /var/log/arch-minimal-install.log on the new system. Passwords are typed into the programs that need them
+# /var/log/bootaarch-install.log on the new system. Passwords are typed into the programs that need them
 # (cryptsetup, passwd); from the graphical installer they pass through this script in memory, to those programs'
 # input, and never into a command line, a file or the log.
 #
@@ -30,9 +30,9 @@ set -Eeuo pipefail   # -E: the clean-up after a failure (rollback) also runs for
 
 here=$(cd "$(dirname "$0")" && pwd)
 DRY_RUN=${DRY_RUN:-0}
-TARGET=/mnt/arch-minimal
-LOG=/tmp/arch-minimal-install.log
-WORK=/tmp/arch-minimal          # pacman databases for the plan, outside the live system's own
+TARGET=/mnt/bootaarch
+LOG=/tmp/bootaarch-install.log
+WORK=/tmp/bootaarch          # pacman databases for the plan, outside the live system's own
 BTRFS_OPTS=noatime,compress=zstd:1
 MAPPER=root
 MIN_GIB=32                     # the least unallocated space it installs into: 2 GiB EFI + 30 GiB system
@@ -59,7 +59,7 @@ DESKTOP=(
   bluez bluez-utils power-profiles-daemon                                         # Bluetooth, power modes
   noto-fonts noto-fonts-cjk-vf noto-fonts-emoji                                   # fonts for every script
   konsole dolphin chromium                                                        # terminal, files, browser
-  qt6-declarative python polkit                                                   # what Apps & Helpers needs
+  qt6-declarative python polkit                                                   # what Jigs needs
 )
 
 # ── helpers ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -206,7 +206,7 @@ ESP_TYPE=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
 # Fails if it can't be read.
 esp_look() {
   local node=$1 dir windows=no folders newest uuids status=0
-  dir=$(mktemp -d /tmp/arch-minimal-esp.XXXXXX) || return 1
+  dir=$(mktemp -d /tmp/bootaarch-esp.XXXXXX) || return 1
   if mount -t vfat -o ro,nodev,nosuid,noexec "$node" "$dir" 2>/dev/null; then
     [[ -d $dir/EFI/Microsoft || -d $dir/efi/microsoft || -d $dir/EFI/MICROSOFT ]] && windows=yes
     folders=$(find "$dir" -mindepth 2 -maxdepth 2 -ipath "$dir/efi/*" -type d -printf '%f\n' 2>/dev/null | sort | paste -sd, || true)
@@ -780,12 +780,12 @@ say "  pacman checks every package's signature either way."
 # Public first: [omarchy] supplies only what Arch Linux ARM doesn't package, plus alsa-ucm-conf on X2 (asked by name).
 say "  From [omarchy], because Arch Linux ARM doesn't package them (or, alsa-ucm-conf, lacks the X2 sound profiles):"
 grep '^omarchy/' <<<"$FULL_LIST" | awk '{sub("^omarchy/", ""); printf "%s ", $1}' | fold -s -w 110 | sed 's/^/    /'; say ""
-# Apps & Helpers, the app that opens at the first login, comes on the stick (packages/), built from its source.
+# Jigs, the app that opens at the first login, comes on the stick (packages/), built from its source.
 APP_PACKAGES=()
-for package in "$here"/packages/arch-apps-*.pkg.tar.zst; do [[ -f $package ]] && APP_PACKAGES+=("$package"); done
+for package in "$here"/packages/jigs-*.pkg.tar.zst; do [[ -f $package ]] && APP_PACKAGES+=("$package"); done
 if (( ${#APP_PACKAGES[@]} )); then
-  say "  Then from this stick: $(basename "${APP_PACKAGES[0]}"), Apps & Helpers. It opens once at the first login to"
-  say "  add apps; built from github.com/jc372/arch-apps, not signed by a repo (its checksum is shown when it goes in)."
+  say "  Then from this stick: $(basename "${APP_PACKAGES[0]}"), Jigs. It opens once at the first login to"
+  say "  add apps; built from github.com/thinhammer/jigs, not signed by a repo (its checksum is shown when it goes in)."
 fi
 printf '%s\n' "  The full list:" "$FULL_LIST" >>"$LOG"
 [[ $GUI == 1 ]] && ANSWER_READ_LIST=no
@@ -1013,8 +1013,8 @@ if [[ $ENCRYPT == yes && $INITRAMFS == busybox ]]; then
   ROOT_OPTIONS="cryptdevice=UUID=$LUKS_UUID:$MAPPER:allow-discards root=/dev/mapper/$MAPPER"
 elif [[ $ENCRYPT == yes ]]; then
   ROOT_OPTIONS="rd.luks.name=$LUKS_UUID=$MAPPER rd.luks.options=discard root=/dev/mapper/$MAPPER"
-  write "$TARGET/etc/mkinitcpio.conf.d/10-arch-minimal.conf" <<'EOF'
-# Written by arch-minimal's install.sh: Arch's default hooks, plus sd-encrypt to unlock the disk at boot.
+  write "$TARGET/etc/mkinitcpio.conf.d/10-bootaarch.conf" <<'EOF'
+# Written by bootaarch's install.sh: Arch's default hooks, plus sd-encrypt to unlock the disk at boot.
 # plymouth, after kms, draws the passphrase prompt on the screen. Without it the prompt goes to the kernel's main
 # console, which in a virtual machine with a serial port is that port: the screen stayed blank (2026-12-13). The
 # same as the Zenbook A16's settings (models/asus-zenbook-a16), where the text console froze with no prompt.
@@ -1028,8 +1028,8 @@ fi
 # serial console, where nobody types (found by the VM test, 2026-12-13). The initramfs only takes drivers for the
 # hardware it sees, and the screen the install ran on may not be the one the system starts with.
 if systemd-detect-virt --quiet --vm; then
-  write "$TARGET/etc/mkinitcpio.conf.d/11-arch-minimal-vm.conf" <<'EOF'
-# Written by arch-minimal's install.sh: a virtual machine's display driver, so the passphrase prompt is on screen.
+  write "$TARGET/etc/mkinitcpio.conf.d/11-bootaarch-vm.conf" <<'EOF'
+# Written by bootaarch's install.sh: a virtual machine's display driver, so the passphrase prompt is on screen.
 MODULES+=(virtio_gpu)
 EOF
 fi
@@ -1044,10 +1044,10 @@ run install -Dm644 "$idle/install/sd-luks-idle-poweroff" "$TARGET/etc/initcpio/i
 run install -Dm644 "$idle/luks-idle-poweroff.timer" "$TARGET/etc/initcpio/luks-idle-poweroff/luks-idle-poweroff.timer"
 sed "s/@MAPPER@/$MAPPER/" "$idle/luks-idle-poweroff.service" | write "$TARGET/etc/initcpio/luks-idle-poweroff/luks-idle-poweroff.service"
 BOOT_ORDER_BEFORE=$(efibootmgr 2>/dev/null | sed -n 's/^BootOrder: *//p')
-# Limine's menu: "Arch" for the kernel's entry, not the kernel package's name (files/85-arch-minimal-entry-names).
-run install -Dm755 "$here/files/85-arch-minimal-entry-names" "$TARGET/etc/boot/hooks/post.d/85-arch-minimal-entry-names"
-write "$TARGET/etc/limine-entry-tool.d/00-arch-minimal.conf" <<EOF
-# Written by arch-minimal's install.sh.
+# Limine's menu: "Arch" for the kernel's entry, not the kernel package's name (files/85-bootaarch-entry-names).
+run install -Dm755 "$here/files/85-bootaarch-entry-names" "$TARGET/etc/boot/hooks/post.d/85-bootaarch-entry-names"
+write "$TARGET/etc/limine-entry-tool.d/00-bootaarch.conf" <<EOF
+# Written by bootaarch's install.sh.
 TARGET_OS_NAME="Arch Linux"
 ESP_PATH="/boot"
 ENABLE_UKI=yes
@@ -1063,8 +1063,8 @@ KERNEL_CMDLINE[default]+=" $ROOT_OPTIONS rootflags=subvol=@ rw rootfstype=btrfs"
 KERNEL_CMDLINE[default]+=" systemd.gpt_auto=0"
 EOF
 if [[ $ENCRYPT == yes && $INITRAMFS == systemd ]]; then   # a laptop's own settings (busybox) carry their own
-  write "$TARGET/etc/limine-entry-tool.d/01-arch-minimal-splash.conf" <<'EOF'
-# Written by arch-minimal's install.sh: Plymouth draws the disk passphrase prompt (mkinitcpio.conf.d). To see the
+  write "$TARGET/etc/limine-entry-tool.d/01-bootaarch-splash.conf" <<'EOF'
+# Written by bootaarch's install.sh: Plymouth draws the disk passphrase prompt (mkinitcpio.conf.d). To see the
 # text console for one boot, press e on the Limine entry and delete "quiet splash".
 # plymouth.ignore-serial-consoles: with a serial console (a VM's, or a board's SPCR), Plymouth otherwise shows the
 # prompt only there and leaves the screen at "Display output is not active" (VM test, 2026-12-13). On a laptop with
@@ -1079,10 +1079,10 @@ if [[ $MODEL != none ]]; then
 elif [[ $SNAPDRAGON == yes ]]; then
   # The boot image carries every laptop's device tree and systemd-stub picks this one, as on the live system.
   # A pacman hook writes the list again whenever linux-omarchy-dtbs changes.
-  run install -Dm755 "$here/files/arch-minimal-uki-conf" "$TARGET/usr/local/bin/arch-minimal-uki-conf"
-  run install -Dm644 "$here/files/05-arch-minimal-uki-conf.hook" "$TARGET/etc/pacman.d/hooks/05-arch-minimal-uki-conf.hook"
+  run install -Dm755 "$here/files/bootaarch-uki-conf" "$TARGET/usr/local/bin/bootaarch-uki-conf"
+  run install -Dm644 "$here/files/05-bootaarch-uki-conf.hook" "$TARGET/etc/pacman.d/hooks/05-bootaarch-uki-conf.hook"
   if grep -zFqx 'asus,vivobook-s15-x1p4' /sys/firmware/devicetree/base/compatible; then
-    vivobook_audio="$TARGET/usr/local/share/arch-minimal/vivobook-s15-audio"
+    vivobook_audio="$TARGET/usr/local/share/bootaarch/vivobook-s15-audio"
     run install -Dm755 "$here/files/vivobook-s15-audio/apply" "$vivobook_audio/apply"
     run install -Dm644 "$here/files/vivobook-s15-audio/audio.dtso" "$vivobook_audio/audio.dtso"
     run install -Dm644 "$here/files/vivobook-s15-audio/LICENSE" "$vivobook_audio/LICENSE"
@@ -1112,8 +1112,8 @@ if [[ $SNAPDRAGON == yes ]]; then
   mapfile -t THIS_LAPTOP < <({ for d in /sys/class/input/input* /sys/class/drm/card[0-9]; do modules_behind "$d/device"; done; } |
     grep -vE '^(snd|q6|soundwire|apr|qcom_q6v5)' | sort -u)
   if (( ${#THIS_LAPTOP[@]} )); then
-    write "$TARGET/etc/mkinitcpio.conf.d/25-arch-minimal-this-laptop.conf" <<EOF
-# Written by arch-minimal's install.sh: the modules this laptop's keyboard, touchpad and screen ran on in the live
+    write "$TARGET/etc/mkinitcpio.conf.d/25-bootaarch-this-laptop.conf" <<EOF
+# Written by bootaarch's install.sh: the modules this laptop's keyboard, touchpad and screen ran on in the live
 # system, so the disk passphrase prompt works (a Vivobook S15's took no keys without i2c-hid-of, 2026-12-13).
 # The ? skips one the kernel builds in or no longer has.
 MODULES+=($(printf '%s? ' "${THIS_LAPTOP[@]}" | sed 's/ $//'))
@@ -1125,7 +1125,7 @@ EOF
   # Keep display and I/O resources on until their drivers load; no pointer authentication; don't wait for a TPM
   # these laptops don't expose; translate device memory access (Omarchy's kernel-params.sh).
   write "$TARGET/etc/limine-entry-tool.d/05-snapdragon.conf" <<'EOF'
-# Written by arch-minimal's install.sh: Omarchy's kernel options for Snapdragon laptops (kernel-params.sh).
+# Written by bootaarch's install.sh: Omarchy's kernel options for Snapdragon laptops (kernel-params.sh).
 KERNEL_CMDLINE[default]+=" clk_ignore_unused pd_ignore_unused arm64.nopauth systemd.tpm2_wait=0 iommu.passthrough=0"
 EOF
 fi
@@ -1159,7 +1159,7 @@ install_vivobook_adsp() (
   local member=QualcommBSP/Subsystem/qcsubsys_ext_adsp8380
   local work stage=''
   command -v 7z >/dev/null || { say "  7z is required to extract the ASUS package."; return 1; }
-  work=$(mktemp -d /tmp/arch-minimal-asus.XXXXXXXX) || return 1
+  work=$(mktemp -d /tmp/bootaarch-asus.XXXXXXXX) || return 1
   trap 'rm -rf -- "$work"; if [[ -n $stage ]]; then rm -rf -- "$stage"; fi' EXIT
 
   say "  Downloading the ASUS S5507QA board support package (369 MiB) for battery reporting."
@@ -1194,8 +1194,8 @@ if grep -zFqx 'asus,vivobook-s15-x1p4' /sys/firmware/devicetree/base/compatible 
   say "  Check whether this Vivobook S15 needs an ADSP firmware update from ASUS."
   run install_vivobook_adsp || say "  Could not import the Vivobook S15 ADSP firmware. Battery readings may be unavailable."
 fi
-# Apps & Helpers, from the stick: it opens at the first login to add apps. Built from github.com/jc372/arch-apps by
-# tools/build-arch-apps.sh; not from a signed repo, so its file name and checksum are shown here first.
+# Jigs, from the stick: it opens at the first login to add apps. Built from github.com/thinhammer/jigs by
+# tools/build-jigs.sh; not from a signed repo, so its file name and checksum are shown here first.
 for package in "${APP_PACKAGES[@]}"; do
   say "  $(basename "$package")  sha256 $(sha256sum "$package" | cut -c1-16)…"
   run pacman --config "$WORK/pacman.conf" --root "$TARGET" --cachedir "$TARGET/var/cache/pacman/pkg" \
@@ -1241,7 +1241,7 @@ chroot_run passwd -l root
 chroot_run plymouth-set-default-theme breeze
 
 step "11. Boot image and Limine"
-[[ $SNAPDRAGON == yes && $MODEL == none ]] && chroot_run /usr/local/bin/arch-minimal-uki-conf
+[[ $SNAPDRAGON == yes && $MODEL == none ]] && chroot_run /usr/local/bin/bootaarch-uki-conf
 chroot_run limine-mkinitcpio
 
 # The boot image starts with systemd-stub, which at every boot refreshes a file loader/random-seed on the disk's
@@ -1265,12 +1265,12 @@ if [[ -n $BOOT_ORDER_BEFORE && ${BOOT_ORDER_AFTER%%,*} != "${BOOT_ORDER_BEFORE%%
 fi
 trap - ERR INT TERM HUP
 ROLLBACK_ARMED=no
-[[ $DRY_RUN == 1 ]] || cp /tmp/partition-table-before.txt "$TARGET/var/log/partition-table-before-arch-minimal.txt"
+[[ $DRY_RUN == 1 ]] || cp /tmp/partition-table-before.txt "$TARGET/var/log/partition-table-before-bootaarch.txt"
 
 # ── Done ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 step "Done"
-[[ $DRY_RUN == 1 ]] || cp "$LOG" "$TARGET/var/log/arch-minimal-install.log"
+[[ $DRY_RUN == 1 ]] || cp "$LOG" "$TARGET/var/log/bootaarch-install.log"
 cat <<EOF
   Installed $(case $MODE in pick) echo "where ${DELETED_PARTITIONS[*]} were, on $DISK" ;; erase) echo "on the erased disk $DISK" ;; blank) echo "on the blank disk $DISK" ;; *) echo "in the unallocated space of $DISK" ;; esac). Take out the USB stick and restart.
   Pick "Limine" in the firmware's boot menu; whatever started first before still does.
@@ -1282,5 +1282,5 @@ cat <<EOF
     The kernel is linux-omarchy. A kernel update rebuilds the boot image automatically (limine-mkinitcpio-hook).
 
   After the restart: Plasma's login screen. Log in as $NEW_USER; Wi-Fi is in the panel's network icon.
-  This install's log: /var/log/arch-minimal-install.log
+  This install's log: /var/log/bootaarch-install.log
 EOF

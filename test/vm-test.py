@@ -24,7 +24,7 @@ PASSWORD = "user-test-password"
 
 class VM:
     def __init__(self, name, disks, live=True, cdrom=False, screen=False, fresh_vars=True):
-        image = sorted(f for f in os.listdir(os.path.join(HERE, "build")) if f.startswith("arch-minimal-") and f.endswith(".iso"))[-1]
+        image = sorted(f for f in os.listdir(os.path.join(HERE, "build")) if f.startswith("bootaarch-") and f.endswith(".iso"))[-1]
         vars_file = os.path.join(OUT, "vars.fd")
         if live and fresh_vars:   # a fresh firmware store for each install, kept for the boot that follows
             shutil.copy("/usr/share/edk2/aarch64/QEMU_VARS.fd", vars_file)
@@ -181,9 +181,9 @@ def unlock(vm, name):
 
 def start_installer(vm, check=False):
     vm.expect(r"Start the installer:", timeout=240)
-    vm.expect(r"root@arch-minimal", timeout=60)
+    vm.expect(r"root@bootaarch", timeout=60)
     before = esp_checksum(vm, "before-install") if check else None
-    vm.send("bash /root/arch-minimal/install.sh\r")
+    vm.send("bash /root/bootaarch/install.sh\r")
     return before
 
 
@@ -215,7 +215,7 @@ def install():
         vm.answer(r"Retype new password", PASSWORD, timeout=60)
         vm.expect(r"Firmware boot order before", timeout=900)
         vm.expect(r"Installed in the unallocated space", timeout=120)
-        vm.expect(r"root@arch-minimal", timeout=60)
+        vm.expect(r"root@bootaarch", timeout=60)
         after = esp_checksum(vm, "after-install")
         vm.send("poweroff\r")
         vm.process.wait(timeout=120)
@@ -231,7 +231,7 @@ def install():
         vm.answer(r"Password:", PASSWORD, timeout=60)
         vm.expect(r"\$ ", timeout=60)
         vm.send("sudo -S true\r"); vm.answer(r"password for tester", PASSWORD, timeout=60)
-        vm.send("sudo sha256sum /dev/nvme0n1p1 | cut -c1-16; findmnt -lno TARGET,SOURCE | grep -E 'nvme0n1p1|efi|boot'; echo ---; uname -r; findmnt -no SOURCE,FSTYPE /; systemctl is-system-running; echo login screen: $(systemctl is-active sddm); pacman -Q plasma-desktop chromium arch-apps; ls /etc/xdg/autostart/ | grep arch-apps; echo swap: $(swapon --noheadings --show=NAME,TYPE); arch-apps list | head -3; lsblk -o NAME,SIZE,PARTLABEL,FSTYPE; echo CHECKS-$((6*7))\r")
+        vm.send("sudo sha256sum /dev/nvme0n1p1 | cut -c1-16; findmnt -lno TARGET,SOURCE | grep -E 'nvme0n1p1|efi|boot'; echo ---; uname -r; findmnt -no SOURCE,FSTYPE /; systemctl is-system-running; echo login screen: $(systemctl is-active sddm); pacman -Q plasma-desktop chromium jigs; ls /etc/xdg/autostart/ | grep jigs; echo swap: $(swapon --noheadings --show=NAME,TYPE); jigs list | head -3; lsblk -o NAME,SIZE,PARTLABEL,FSTYPE; echo CHECKS-$((6*7))\r")
         found = vm.expect(r"(?s)([0-9a-f]{16}\s.*?)CHECKS-42\s", timeout=60)
         print("first boot, as the new system sees itself:\n" + "\n".join("  " + line for line in found.group(1).strip().splitlines()), flush=True)
         vm.expect(r"\$ ", timeout=60)
@@ -298,7 +298,7 @@ def text_install(mode):
         vm.answer(r"New password", PASSWORD, timeout=3600)
         vm.answer(r"Retype new password", PASSWORD, timeout=60)
         vm.expect(r"Installed (in|on|where)", timeout=900)
-        vm.expect(r"root@arch-minimal", timeout=60)
+        vm.expect(r"root@bootaarch", timeout=60)
         # The live system's changes are in memory: the packages must have gone to the new disk, not there.
         vm.send("echo COW-$((6*7)) $(df -m --output=used /run/archiso/cowspace | tail -1) END\r")
         print(f"  live system's memory used for changes: {vm.expect(r'COW-42 (\d+) END', timeout=60).group(1)} MiB", flush=True)
@@ -337,8 +337,8 @@ def gui():
     vm = VM("gui-install", ["blank.img"], cdrom=True, screen=True)
     try:
         vm.expect(r"Start the installer:", timeout=240)     # the serial console: text, as before
-        vm.expect(r"root@arch-minimal", timeout=60)
-        vm.send("until pgrep -f bin/arch-minimal-installer-gui >/dev/null; do sleep 1; done; echo GUI-$((6*7))\r")
+        vm.expect(r"root@bootaarch", timeout=60)
+        vm.send("until pgrep -f bin/bootaarch-installer-gui >/dev/null; do sleep 1; done; echo GUI-$((6*7))\r")
         vm.expect(r"GUI-42", timeout=120)
         time.sleep(6)
         vm.screenshot("1-welcome")
@@ -367,7 +367,7 @@ def gui():
         time.sleep(30)
         vm.screenshot("7-installing")
         # The install's log, read on the serial console, says when it ends.
-        vm.send("until grep -qE \"This install's log|^install.sh: \" /tmp/arch-minimal-install.log 2>/dev/null; do sleep 5; done; tail -2 /tmp/arch-minimal-install.log; echo END-$((6*7))\r")
+        vm.send("until grep -qE \"This install's log|^install.sh: \" /tmp/bootaarch-install.log 2>/dev/null; do sleep 5; done; tail -2 /tmp/bootaarch-install.log; echo END-$((6*7))\r")
         print("  " + vm.expect(r"(?s)(.*?)END-42", timeout=3600).group(1).strip()[-300:], flush=True)
         time.sleep(3)
         vm.screenshot("8-done")
@@ -402,7 +402,7 @@ def refuse():
         vm.answer(r"Omarchy channel \[stable\]", "")
         vm.answer(r"Arch Linux ARM from \[snapshot\]", "", timeout=120)
         vm.expect(r"no disk has 32 GiB of unallocated space.*Nothing was changed", timeout=300)
-        vm.expect(r"root@arch-minimal", timeout=60)
+        vm.expect(r"root@bootaarch", timeout=60)
         vm.send("poweroff\r")
         vm.process.wait(timeout=120)
     finally:

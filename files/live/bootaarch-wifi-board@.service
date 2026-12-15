@@ -1,7 +1,7 @@
 [Unit]
 Description=Board data for the Qualcomm Wi-Fi card %I (live system)
-After=arch-minimal-model-files.service
+After=bootaarch-model-files.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/lib/arch-minimal/arch-minimal-wifi-board %I
+ExecStart=/usr/lib/bootaarch/bootaarch-wifi-board %I

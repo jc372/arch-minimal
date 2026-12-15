@@ -8,4 +8,4 @@ Target = linux-omarchy-dtbs
 [Action]
 Description = Listing Snapdragon device trees for the boot image...
 When = PostTransaction
-Exec = /usr/local/bin/arch-minimal-uki-conf
+Exec = /usr/local/bin/bootaarch-uki-conf

@@ -1,11 +1,11 @@
 # The graphical installer for the live system, built from this checkout:  cd gui/packaging && makepkg
 # (build-image.sh runs tools/build-installer-gui.sh, which runs this, and installs it into the live system.)
-pkgname=arch-minimal-installer
+pkgname=bootaarch-installer
 pkgver=0.1.0.202612151240
 pkgrel=1
-pkgdesc="arch-minimal's graphical installer: a window in front of install.sh"
+pkgdesc="bootaarch's graphical installer: a window in front of install.sh"
 arch=(aarch64)
-url="https://github.com/jc372/arch-minimal"
+url="https://github.com/thinhammer/bootaarch"
 license=(unknown)
 depends=(bash curl networkmanager qt6-base qt6-declarative inter-font ttf-dejavu)
 makedepends=(cmake)

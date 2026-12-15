@@ -1,0 +1,2 @@
+# Live system only: a Qualcomm Wi-Fi card (ath11k WCN6855, ath12k WCN7850 and QCC2072) gets board data on the spot.
+ACTION=="add", SUBSYSTEM=="pci", ATTR{vendor}=="0x17cb", ATTR{device}=="0x1103|0x1107|0x1112", TAG+="systemd", ENV{SYSTEMD_WANTS}+="bootaarch-wifi-board@%k.service"

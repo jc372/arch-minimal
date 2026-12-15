@@ -3,7 +3,7 @@
 The kernel's Qualcomm FastRPC driver (`drivers/misc/fastrpc.c`) with one fix, rebuilt by DKMS for each installed
 kernel. FastRPC is how programs reach the Hexagon NPU, for example llama.cpp's Hexagon backend.
 
-On the Zenbook A16 you install it from Apps & Helpers, with the rest of the NPU setup: **Hexagon NPU (Zenbook A16)**.
+On the Zenbook A16 you install it from Jigs, with the rest of the NPU setup: **Hexagon NPU (Zenbook A16)**.
 Building it by hand: `makepkg -si` here.
 
 ## The problem it fixes

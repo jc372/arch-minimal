@@ -1,6 +1,6 @@
 # Installation and hardware reference
 
-[Back to arch-minimal](../README.md)
+[Back to bootaarch](../README.md)
 
 Paths are relative to the repository root.
 
@@ -37,7 +37,7 @@ Paths are relative to the repository root.
   started first before still does. Pick "Limine" in the firmware's boot menu.
 
 These rules follow Omarchy's free-space install (`omacom/omarchy-iso`, `free_space.py`). The one difference is that
-arch-minimal never puts a boot loader on Windows' EFI partition, which Omarchy may do.
+bootaarch never puts a boot loader on Windows' EFI partition, which Omarchy may do.
 
 ## ISO architecture and installer interfaces
 
@@ -45,7 +45,7 @@ One ISO for both uses, like Arch's own. In a virtual machine, start it from the 
 "Local install media"). For a laptop, write it to a USB stick with any image writer (dd, GNOME Disks, balenaEtcher).
 
 The build needs no root and no containers. Packages go into a folder through pacstrap's unshare mode, which becomes
-the live system: a squashfs with this repo in `/root/arch-minimal`, found at boot by Arch's archiso initramfs hook,
+the live system: a squashfs with this repo in `/root/bootaarch`, found at boot by Arch's archiso initramfs hook,
 its changes kept in memory. The boot image carries a device tree for each Snapdragon laptop `linux-omarchy`
 supports, and systemd-stub picks the one matching the laptop's firmware IDs. It sits in an EFI partition appended to
 the ISO, which a CD drive starts through El Torito and a stick through its partition table.
@@ -60,8 +60,8 @@ the environment, a file or the log. The disk rules above are the script's, so bo
 "Text installer" on its first page, or the serial console, gives the text version, where root is logged in and sees
 how to start it:
 
-    bash /root/arch-minimal/install.sh             # the install, asking before each step
-    DRY_RUN=1 bash /root/arch-minimal/install.sh   # every question and command, nothing changed
+    bash /root/bootaarch/install.sh             # the install, asking before each step
+    DRY_RUN=1 bash /root/bootaarch/install.sh   # every question and command, nothing changed
 
 ### USB-C on Snapdragon: Omarchy's early startup
 

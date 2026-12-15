@@ -11,6 +11,6 @@ ath12k-board-fallback || exit 0
 [[ $(sum) == "$before" ]] && exit 0
 sys=/sys/bus/pci/devices/$dev
 [[ -e $sys ]] || exit 0
-echo "arch-minimal: board data added for $dev; starting its driver again"
+echo "bootaarch: board data added for $dev; starting its driver again"
 [[ -e $sys/driver ]] && echo "$dev" >"$sys/driver/unbind"
 echo "$dev" >/sys/bus/pci/drivers_probe

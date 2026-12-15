@@ -163,7 +163,7 @@ qcom_startup_fetch_from_archiso() {
         return 1
     fi
     uuid=$(getarg archisosearchuuid)
-    # arch-minimal: its ISO is found by its label (archisolabel), not by UUID.
+    # bootaarch: its ISO is found by its label (archisolabel), not by UUID.
     label=$(getarg archisolabel)
     [ -n "$uuid$label" ] || return 1
     base=$(getarg archisobasedir arch)
@@ -274,7 +274,7 @@ qcom_startup_state() {
     return 1
 }
 
-# arch-minimal: firmware that doesn't start isn't the end of the boot. The USB host controllers are still started
+# bootaarch: firmware that doesn't start isn't the end of the boot. The USB host controllers are still started
 # afterwards, and a stick on a port that works without the ADSP (a Vivobook S15's USB-A ports, 2026-12-13, where the
 # laptop's firmware refused the ADSP image with error -22) is still found. Omarchy's hook refuses the disk search
 # instead.
@@ -286,7 +286,7 @@ qcom_startup_degrade() {
 qcom_startup_wait() {
     local deadline tick=0
     deadline=$(( $(qcom_startup_now) + qcom_startup_timeout ))
-    # arch-minimal: say on the screen what the wait is, with a dot a second, so a quiet half minute isn't a hang.
+    # bootaarch: say on the screen what the wait is, with a dot a second, so a quiet half minute isn't a hang.
     printf ':: Starting the laptop'"'"'s USB-C and audio processor (%s); this can take up to %s seconds ' \
         "$qcom_startup_profile" "$qcom_startup_timeout"
     while :; do
