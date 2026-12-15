@@ -147,6 +147,11 @@ and firmware packages. Avoid partial upgrades such as running `pacman -Sy` follo
 Other models with a device tree in `linux-omarchy` use the generic configuration unless a
 [model profile](models/) exists. They remain unverified here.
 
+The [compatibility list](docs/hardware.md) has the details for each laptop, feature by feature. If you run Linux on a
+Snapdragon laptop, with arch-minimal or any other distribution, please add yours: `bash tools/hardware-report.sh`
+gathers the details (it only reads your system and leaves out serial numbers, addresses and names) and prints a link
+to a [hardware report](https://github.com/jc372/arch-minimal/issues/new?template=hardware-report.yml) with them filled in.
+
 ## Known issues
 
 - **Suspend and resume** can fail intermittently. Save work before suspending and shut down overnight.

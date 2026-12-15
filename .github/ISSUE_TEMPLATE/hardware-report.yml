@@ -1,0 +1,71 @@
+name: Hardware report
+description: Tell us how Linux runs on your Snapdragon laptop. Every report goes into the compatibility list.
+title: "Hardware report: "
+labels: ["hardware-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Reports from any distribution are welcome (arch-minimal, Omarchy, Ubuntu, Fedora...), not only arch-minimal.
+
+        The quickest way: run `bash tools/hardware-report.sh` from a checkout of this repo (read it first, it only reads your system).
+        It fills in the report below and prints a link that opens this form with it. Then check each line and add what it couldn't test.
+  - type: textarea
+    id: report
+    attributes:
+      label: Report
+      description: The script's output, or fill in the laptop model, SoC, distribution, kernel and what works by hand.
+      value: |
+        ### Laptop
+        - Model:
+        - SoC:
+        - Device tree:
+        - Firmware (BIOS):
+
+        ### System
+        - OS:
+        - Kernel:
+        - Desktop:
+        - Packages:
+        - Report date:
+
+        ### Status (works / partial / no / untested)
+        | Feature | Status | Notes |
+        |---|---|---|
+        | Boot | | |
+        | Display and graphics | | |
+        | Sound | | |
+        | Battery | | |
+        | Wi-Fi | | |
+        | Bluetooth | | |
+        | Webcam | | |
+        | NVMe stability | | |
+        | Suspend and resume | | |
+        | External display (USB-C/HDMI) | | |
+        | Keyboard backlight, Fn keys | | |
+        | NPU | | |
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install?
+      options:
+        - arch-minimal ISO
+        - arch-minimal install.sh from another live system
+        - Omarchy
+        - Another distribution (say which in the report)
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Workarounds you needed, firmware you copied from Windows, what broke after an update. Remove serial numbers and personal details.
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Listing
+      options:
+        - label: You may add this report, with my GitHub username, to the compatibility list.
+          required: true
