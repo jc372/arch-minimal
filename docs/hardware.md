@@ -22,7 +22,7 @@ leaves out serial numbers, addresses and names), check what it found, and open t
 ### ASUS Zenbook A16 (UX3607OA)
 
 - **SoC:** Snapdragon X2 Elite (`qcom,glymur`) · **Device tree:** `asus,zenbook-a16-ux3607oa`
-- **Ran:** bootaarch ISO 2026-12-13, `linux-omarchy`, KDE Plasma (Wayland)
+- **Ran:** arch-minimal ISO 2026-12-13, `linux-omarchy`, KDE Plasma (Wayland)
 - **Tested by:** [@jc372](https://github.com/jc372) on 2026-12-13: graphical install alongside Windows, replacing an
   existing installation's partitions, boot and Plasma login.
 - **Notes:**
@@ -34,7 +34,7 @@ leaves out serial numbers, addresses and names), check what it found, and open t
 ### ASUS Vivobook S15 (S5507QA)
 
 - **SoC:** Snapdragon X Plus X1P-42-100 (`qcom,x1p42100`) · **Device tree:** `asus,vivobook-s15-x1p4`
-- **Ran:** bootaarch ISO 2026-12-13, `linux-omarchy`, KDE Plasma (Wayland)
+- **Ran:** arch-minimal ISO 2026-12-13, `linux-omarchy`, KDE Plasma (Wayland)
 - **Tested by:** [@jc372](https://github.com/jc372) on 2026-12-13: install from the ISO, boot, sound, battery reporting.
 - **Notes:**
   - Sound needs the signed ADSP firmware from ASUS's driver package and a device-tree overlay. The installer
