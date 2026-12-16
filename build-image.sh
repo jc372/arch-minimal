@@ -53,7 +53,7 @@ PACKAGES=(
 
 say()  { printf '%s\n' "$*"; }
 # stty: pacstrap and unshare can leave the terminal without newline translation, which staircases the output.
-step() { [[ -t 1 ]] && stty opost onlcr 2>/dev/null; printf '\n\033[1m== %s\033[0m\n' "$*"; }
+step() { { [[ -t 1 ]] && stty opost onlcr <&1 2>/dev/null; } || true; printf '\n\033[1m== %s\033[0m\n' "$*"; }
 die()  { printf 'build-image.sh: %s\n' "$*" >&2; exit 1; }
 # Runs a command as root inside a user namespace: files it makes belong to root in the image.
 as_root() { unshare --map-auto --map-root-user "$@"; }
