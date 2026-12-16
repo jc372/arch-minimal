@@ -6,8 +6,9 @@ Formerly arch-minimal; old links redirect here.
 
 It uses [Omarchy’s](https://github.com/basecamp/omarchy) Snapdragon kernel, device trees, firmware and
 hardware support packages, while KDE Plasma, the base system and most applications come from the
-Arch Linux ARM repositories. By default, the installer uses Omarchy-hosted snapshots of these
-repositories. You can also choose to use Arch Linux ARM’s upstream mirrors directly.
+Arch Linux ARM repositories, downloaded from Arch Linux ARM’s own mirrors. Only what Arch Linux ARM doesn’t package
+comes from Omarchy’s servers. Omarchy’s tested snapshot of Arch Linux ARM remains an opt-in choice, for when a newer
+package doesn’t work with its kernel.
 
 The goal is to make it easy to install a largely vanilla Arch Linux ARM system while benefiting from
 the excellent work the Omarchy team has done to bring Linux to Snapdragon laptops.
@@ -30,22 +31,22 @@ existing EFI, recovery and reserved partitions alone too.
 ### How I set up my A16
 
 I upgraded my A16 to a 2 TB SSD. Alongside the factory system partitions, I kept Windows, set up a
-separate partition for my Linux data, gave Arch its own 2 GiB EFI partition and a root partition for
-the Arch installation, and left 50 GB unallocated to try other distros later.
+separate partition for my Linux data, gave bootaarch its own 2 GiB EFI partition and a root partition for
+the bootaarch installation, and left 50 GB unallocated to try other distros later.
 
 You can skip the separate data partition and the 50 GB reserve. The default installer uses the
-**largest contiguous block of unallocated space** on the selected disk. It takes 2 GiB for Arch's EFI
-partition and uses the rest of that block for Arch. It won't automatically set aside space for another
+**largest contiguous block of unallocated space** on the selected disk. It takes 2 GiB for bootaarch's EFI
+partition and uses the rest of that block for bootaarch. It won't automatically set aside space for another
 distro or create a separate data partition.
 
 ### Make room in Windows
 
 1. Press `Win + X` and open **Disk Management**. Find the Windows volume (usually `C:`) on the GPT disk
-   where you want to install Arch.
+   where you want to install bootaarch.
 2. Right-click the Windows volume and choose **Shrink Volume**. Enter the amount to free in MB.
    For example, enter `102400` to free 100 GiB. This is how much space Windows gives up.
 3. Click **Shrink**. Check that the disk now shows at least **32 GiB** in one continuous block marked
-   **Unallocated**. Leave that space unformatted. The installer creates the Arch partitions there.
+   **Unallocated**. Leave that space unformatted. The installer creates the bootaarch partitions there.
 
 If Windows won't shrink the volume enough, stop and review
 [Microsoft's guide to shrinking a volume](https://learn.microsoft.com/en-us/windows-server/storage/disk-management/shrink-a-basic-volume)
@@ -78,8 +79,8 @@ sha256sum -c arch-minimal-20261213.iso.sha256
    partition. It preserves existing partitions, including the Windows EFI partition.
    **If the installer asks you to type `DELETE`, stop and go back.** Installing into unallocated
    space never requires this. Choose the unallocated space you created in Windows.
-4. **Windows may still start automatically after installation.** The installer adds a boot entry for Arch
-   and keeps your current default boot option first. To start Arch, restart your laptop, open the
+4. **Windows may still start automatically after installation.** The installer adds a boot entry for bootaarch
+   and keeps your current default boot option first. To start bootaarch, restart your laptop, open the
    one-time UEFI boot menu and select **Limine**.
 5. Reconnect to Wi-Fi in KDE Plasma. The live environment’s network profile does not persist.
 
@@ -98,7 +99,7 @@ before choosing either one.
 
 We use CachyOS and Bazzite and like how their app installers let us select software after setup.
 We built [Jigs](https://github.com/thinhammer/jigs) to combine those workflows so we can
-reinstall Arch quickly and restore our usual tools without adding them all to the base image.
+reinstall bootaarch quickly and restore our usual tools without adding them all to the base image.
 
 The ISO bundles `jigs`. It opens automatically on first login and displays the commands for each
 selection before execution. Options include browsers, editors, Tailscale, Sunshine and Steam.
@@ -191,6 +192,13 @@ Thanks also to the Arch Linux and Arch Linux ARM maintainers, Linux and Qualcomm
 the KDE and Limine teams, Jens Glathe and the Vivobook audio contributors, and the CachyOS and Bazzite
 teams for their installer designs. We appreciate everyone who maintains packages, tests hardware,
 documents workarounds and reports defects.
+
+## Trademarks
+
+bootaarch is an independent project. It is not affiliated with, sponsored or endorsed by Arch Linux, Arch Linux ARM,
+Omarchy, Basecamp, KDE or any laptop maker. Their names appear here only to say where software comes from or what it
+works with, and belong to their owners. The installed system is based on Arch Linux ARM; it is not Arch Linux or
+Arch Linux ARM as their projects distribute them.
 
 ## License
 

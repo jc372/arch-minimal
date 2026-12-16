@@ -20,7 +20,7 @@ Paths are relative to the repository root.
   Windows'): if it was wiped, restore the maker's recovery image first.
 - **Only if you choose it, and type DELETE**, it can instead:
   - **install over partitions you pick**: every partition on the disk is listed, and you tick the ones to delete,
-    side by side, such as a previous install's `ARCH_EFI` and `ARCH_ROOT` (a failed install's too), or another
+    side by side, such as a previous install's `BOOTAARCH_EFI` and `BOOTAARCH_ROOT` (`ARCH_EFI` and `ARCH_ROOT` from builds before 2026-12-16) (a failed install's too), or another
     distribution's (Ubuntu's). Only Linux partitions (a Linux type, encrypted ones included, or an ext4, btrfs, xfs or
     f2fs file system) and EFI partitions Windows doesn't start from can be ticked; never Windows' partitions, the
     laptop's firmware partitions or anything in use, and the list says why for each. The install gets their space
@@ -33,7 +33,7 @@ Paths are relative to the repository root.
     Linux's, EFI's or Windows': the laptop may not work without them, and only its maker's recovery puts them back.
     The installer says which partitions stop it.
   Each shows a warning saying exactly what is deleted, and asks once more before writing.
-- Windows' EFI partition isn't touched. Arch gets its own, and its firmware boot entry goes last, so whatever
+- Windows' EFI partition isn't touched. bootaarch gets its own, and its firmware boot entry goes last, so whatever
   started first before still does. Pick "Limine" in the firmware's boot menu.
 
 These rules follow Omarchy's free-space install (`omacom/omarchy-iso`, `free_space.py`). The one difference is that
@@ -41,11 +41,11 @@ bootaarch never puts a boot loader on Windows' EFI partition, which Omarchy may 
 
 ## ISO architecture and installer interfaces
 
-One ISO for both uses, like Arch's own. In a virtual machine, start it from the CD drive (Virtual Machine Manager:
+One ISO for both uses, like Arch Linux's own. In a virtual machine, start it from the CD drive (Virtual Machine Manager:
 "Local install media"). For a laptop, write it to a USB stick with any image writer (dd, GNOME Disks, balenaEtcher).
 
 The build needs no root and no containers. Packages go into a folder through pacstrap's unshare mode, which becomes
-the live system: a squashfs with this repo in `/root/bootaarch`, found at boot by Arch's archiso initramfs hook,
+the live system: a squashfs with this repo in `/root/bootaarch`, found at boot by Arch Linux's archiso initramfs hook,
 its changes kept in memory. The boot image carries a device tree for each Snapdragon laptop `linux-omarchy`
 supports, and systemd-stub picks the one matching the laptop's firmware IDs. It sits in an EFI partition appended to
 the ISO, which a CD drive starts through El Torito and a stick through its partition table.

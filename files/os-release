@@ -1,0 +1,10 @@
+NAME="bootaarch"
+PRETTY_NAME="bootaarch"
+ID=archarm
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;181;89;42"
+HOME_URL="https://github.com/thinhammer/bootaarch"
+SUPPORT_URL="https://github.com/thinhammer/bootaarch/issues"
+BUG_REPORT_URL="https://github.com/thinhammer/bootaarch/issues"
+LOGO=computer-laptop

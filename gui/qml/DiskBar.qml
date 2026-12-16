@@ -27,8 +27,8 @@ Item {
         const pickedNodes = mode.startsWith("pick:") ? mode.slice(5).split("+").map(n => "/dev/" + n) : []
         const deleted = p => mode === "erase" || pickedNodes.includes(p.node)
         if (mode === "erase" && showNew) {
-            return [{kind: "new-efi", start: 0, size: 2 * 1073741824, name: "ARCH_EFI"},
-                    {kind: "new-root", start: 2 * 1073741824, size: total - 2 * 1073741824, name: "ARCH_ROOT"}]
+            return [{kind: "new-efi", start: 0, size: 2 * 1073741824, name: "BOOTAARCH_EFI"},
+                    {kind: "new-root", start: 2 * 1073741824, size: total - 2 * 1073741824, name: "BOOTAARCH_ROOT"}]
         }
         for (const p of parts) {
             gap(at, p.start)
@@ -43,15 +43,15 @@ Item {
             const lo = picks[0].lo, hi = picks[picks.length - 1].hi
             const efi = 2 * 1024 * 1024 * 1024
             return out.filter(s => s.start + s.size <= lo || s.start >= hi)
-                      .concat([{kind: "new-efi", start: lo, size: efi, name: "ARCH_EFI"},
-                               {kind: "new-root", start: lo + efi, size: hi - lo - efi, name: "ARCH_ROOT"}])
+                      .concat([{kind: "new-efi", start: lo, size: efi, name: "BOOTAARCH_EFI"},
+                               {kind: "new-root", start: lo + efi, size: hi - lo - efi, name: "BOOTAARCH_ROOT"}])
                       .sort((a, b) => a.start - b.start)
         }
         if (showNew && best >= 0) {
             const free = out[best]
             const efi = 2 * 1024 * 1024 * 1024
-            out.splice(best, 1, {kind: "new-efi", start: free.start, size: efi, name: "ARCH_EFI"},
-                       {kind: "new-root", start: free.start + efi, size: free.size - efi, name: "ARCH_ROOT"})
+            out.splice(best, 1, {kind: "new-efi", start: free.start, size: efi, name: "BOOTAARCH_EFI"},
+                       {kind: "new-root", start: free.start + efi, size: free.size - efi, name: "BOOTAARCH_ROOT"})
         }
         return out
     }

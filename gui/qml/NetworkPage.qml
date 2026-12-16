@@ -27,7 +27,7 @@ Step {
         }
         Btn { text: "Check again"; onClicked: backend.checkNetwork() }
     }
-    // Why the check failed, in curl's words (it fetches https://pkgs.omarchy.org/, where the packages come from).
+    // Why the check failed, in curl's words (it asks Arch Linux ARM's mirror, where most packages come from).
     Label {
         visible: backend.online === "no" && backend.onlineDetail !== ""
         text: "The package server didn't answer: " + backend.onlineDetail

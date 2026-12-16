@@ -54,6 +54,8 @@ step() { printf '\n\033[1m━━ %s\033[0m\n' "$*"; }
 die()  { printf 'build-image.sh: %s\n' "$*" >&2; exit 1; }
 # Runs a command as root inside a user namespace: files it makes belong to root in the image.
 as_root() { unshare --map-auto --map-root-user "$@"; }
+# pacstrap -M everywhere: without it, pacstrap copies the build computer's own /etc/pacman.d/mirrorlist into the live
+# system, over the one written below (until 2026-12-16 every ISO carried its builder's mirror).
 # pacstrap -N exits 0 even when pacman fails (arch-install-scripts 31: the failure ends a process inside unshare and
 # pacstrap's own last command is an rm), which once left the graphical installer out of an ISO. So check the result.
 live_has() {
@@ -69,11 +71,10 @@ done
 
 step "Package sources ($CHANNEL)"
 mkdir -p "$BUILD"
-case $CHANNEL in
-  stable) MIRROR='https://arm-stable-mirror.omarchy.org/$arch/$repo' ;;
-  rc)     MIRROR='https://arm-rc-mirror.omarchy.org/$arch/$repo' ;;
-  *) die "channel must be stable or rc" ;;
-esac
+[[ $CHANNEL == stable || $CHANNEL == rc ]] || die "channel must be stable or rc"
+# Arch Linux ARM from its own mirrors (plain HTTP; pacman checks every package's signature). Only what it doesn't
+# package (the kernel, laptop firmware) comes from Omarchy's repo, [omarchy] in pacman.conf.
+MIRROR='http://mirror.archlinuxarm.org/$arch/$repo'
 say "Server = $MIRROR" >"$BUILD/mirrorlist"
 # pacman's download sandbox needs real root, so the build turns it off; the installed system keeps it.
 sed -e "s|@CHANNEL@|$CHANNEL|" -e "s|@MIRRORLIST@|$BUILD/mirrorlist|" -e '/^DownloadUser/d' \
@@ -85,7 +86,7 @@ grep -E '^\[|^Server|^Include' "$BUILD/pacman.conf" | sed 's/^/  /'
 
 if [[ $REPACK == yes && -d $ROOT/usr ]]; then
   step "Reuse the live system in $ROOT, adding any package it lacks"
-  pacstrap -N -C "$BUILD/pacman.conf" "$ROOT" --needed "${PACKAGES[@]}"
+  pacstrap -N -M -C "$BUILD/pacman.conf" "$ROOT" --needed "${PACKAGES[@]}"
   live_has "${PACKAGES[@]}"
 else
   step "Install the live system into $ROOT"
@@ -93,7 +94,7 @@ else
     as_root rm -rf "$ROOT"
   fi
   mkdir -p "$ROOT"
-  pacstrap -N -C "$BUILD/pacman.conf" -K "$ROOT" "${PACKAGES[@]}"
+  pacstrap -N -M -C "$BUILD/pacman.conf" -K "$ROOT" "${PACKAGES[@]}"
   live_has "${PACKAGES[@]}"
 fi
 
@@ -168,6 +169,9 @@ cat <<'WELCOME'
 WELCOME
 PROFILE
 EOF
+# The live system's own name (the console's banner, and the boot image's os-release, which ukify takes from here):
+# bootaarch, as install.sh gives the installed system.
+as_root sh -c 'rm -f "$1/etc/os-release" && install -m644 "$2" "$1/etc/os-release"' _ "$ROOT" "$here/files/os-release"
 as_root rm -rf "$ROOT/root/bootaarch"
 as_root mkdir -p "$ROOT/root/bootaarch"
 tar -C "$here" --exclude=./build --exclude=./.git --exclude=./gui/packaging/src --exclude=./gui/packaging/pkg -cf - . | as_root tar -C "$ROOT/root/bootaarch" -xf -
@@ -175,7 +179,7 @@ tar -C "$here" --exclude=./build --exclude=./.git --exclude=./gui/packaging/src 
 "$here/tools/build-installer-gui.sh" >/dev/null 2>"$here/build/installer-gui-build.log"
 # Not --needed: a rebuilt package must replace the one a reused live system already has.
 installer_pkg=$(echo "$here"/build/packages/bootaarch-installer-*.pkg.tar.zst)
-pacstrap -N -C "$BUILD/pacman.conf" -U "$ROOT" "$installer_pkg"
+pacstrap -N -M -C "$BUILD/pacman.conf" -U "$ROOT" "$installer_pkg"
 # The very build just made, with its dependencies (the live system is reused, so an older one could be there).
 live_has "$(pacman -Qp "$installer_pkg" | tr ' ' =)" qt6-declarative inter-font
 # The Jigs package the installer adds to the new system (tools/build-jigs.sh made it).

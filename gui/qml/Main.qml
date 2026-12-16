@@ -84,12 +84,12 @@ ApplicationWindow {
     function pickedWords() { return picked().map(partWords).join(", ") }
     property bool encrypt: true
     property string passphrase: ""
-    property string hostname: "arch"
+    property string hostname: ""
     property string user: ""
     property string password: ""
     property string timezone: backend.timezone
     property string channel: "stable"
-    property string armSource: "snapshot"
+    property string armSource: "official"
 
     readonly property var pages: [
         {name: "welcome", title: "Welcome"}, {name: "network", title: "Network"}, {name: "disk", title: "Disk"},

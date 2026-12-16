@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // Where to install, and how. Into unallocated space or a blank disk nothing is deleted. Installing over partitions
-// you tick (every partition of the disk is listed; a previous install's ARCH_EFI and ARCH_ROOT, another
+// you tick (every partition of the disk is listed; a previous install's BOOTAARCH_EFI and BOOTAARCH_ROOT, another
 // distribution's...) or erasing a whole disk deletes data: those open a red box saying exactly what goes, and DELETE must be typed
 // (and, to erase, the disk's name). install.sh decides which disks allow which (scan_disks), never this page.
 Step {
@@ -110,7 +110,7 @@ Step {
                             onToggled: diskPage.choose(card.modelData, modelData)
                             text: ({free: "Install next to what's there, in the " + card.modelData.freeGib + " GiB of unallocated space",
                                     blank: "Install on the blank disk",
-                                    pick: "Install over partitions I tick below, side by side (a previous install's ARCH_EFI and ARCH_ROOT, say): deletes them",
+                                    pick: "Install over partitions I tick below, side by side (a previous install's BOOTAARCH_EFI and BOOTAARCH_ROOT, say): deletes them",
                                     erase: "Erase the whole disk (" + card.modelData.eraseGib + " GiB): deletes everything on it"
                                            + (card.modelData.windows ? ", Windows included" : "")})[modelData]
                             contentItem: Label {

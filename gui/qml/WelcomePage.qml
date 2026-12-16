@@ -29,10 +29,10 @@ Step {
                         "The Limine boot loader, the btrfs file system, and LUKS2 disk encryption if you choose it.",
                         "Jigs, which opens once at your first login to add apps if you want them. Nothing is added until you pick it there."]},
                     {heading: "Where it comes from", lines: [
-                        "Arch Linux ARM's repos (core, extra, alarm): almost everything. By default from Omarchy's copy of them, the one tested with its kernel; Arch Linux ARM's own mirrors are an option.",
+                        "Arch Linux ARM's repos (core, extra, alarm): almost everything, from Arch Linux ARM's own mirrors. Omarchy's tested copy of them is an option, for when a newer package doesn't work with its kernel.",
                         "Omarchy's repo (pkgs.omarchy.org), only for what Arch Linux ARM doesn't package: the kernel (linux-omarchy), its device trees and boot stub, Limine's boot-image hook, and on a Snapdragon laptop its firmware and support packages (on X2 chips also the sound profiles). When both repos have a package, Arch Linux ARM's is used.",
                         "pacman checks every package's signature. Nothing is copied from Windows.",
-                        "Jigs is the one exception: it comes on this ISO, built from github.com/thinhammer/jigs, not from a signed repo. Its checksum is shown when it goes in. Apps you add with it later name their source (Arch, Flathub, or the maker's installer) and show their commands first."]},
+                        "Jigs is the one exception: it comes on this ISO, built from github.com/thinhammer/jigs, not from a signed repo. Its checksum is shown when it goes in. Apps you add with it later name their source (Arch Linux ARM's repos, Flathub, or the maker's installer) and show their commands first."]},
                     {heading: "What changes on this computer", lines: [
                         "Two new partitions in unallocated space: a 2 GiB EFI partition and the system. Existing partitions, Windows' included, are never changed, moved or formatted; on a completely blank disk, a partition table first.",
                         "Only if you choose it, and type DELETE: replacing a previous install made by this installer, installing over one Linux partition (another distribution's, such as Ubuntu's), or erasing a whole disk, Windows included. A disk holding a laptop's firmware partitions is never erased.",

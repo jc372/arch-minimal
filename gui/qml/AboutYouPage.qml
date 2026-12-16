@@ -9,8 +9,8 @@ Step {
 
     readonly property string userProblem: user.text === "" ? "required"
         : /^[a-z_][a-z0-9_-]*$/.test(user.text) ? "" : "lower-case letters, digits, - and _"
-    readonly property string hostProblem: /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(host.text) ? ""
-        : "letters, digits and -"
+    readonly property string hostProblem: host.text === "" ? "required"
+        : /^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/.test(host.text) ? "" : "letters, digits and -"
     readonly property string passwordProblem: password.text === "" ? "required"
         : password.text !== password2.text ? "the two passwords differ" : ""
     readonly property string passphraseProblem: !window.encrypt ? ""
@@ -44,7 +44,7 @@ Step {
                     text: window.user; onTextChanged: window.user = text
                 }
                 Field {
-                    id: host; label: "Computer name"; problem: you.hostProblem; Layout.fillWidth: true
+                    id: host; label: "Computer name"; placeholder: "e.g. alex-laptop"; problem: you.hostProblem; Layout.fillWidth: true
                     text: window.hostname; onTextChanged: window.hostname = text
                 }
                 Field {
@@ -110,8 +110,8 @@ Step {
                 RadioButton { text: "stable"; checked: window.channel === "stable"; onToggled: window.channel = "stable" }
                 RadioButton { text: "release candidate"; checked: window.channel === "rc"; onToggled: window.channel = "rc" }
                 Label { text: "Arch Linux ARM"; color: theme.dim }
-                RadioButton { text: "Omarchy's tested copy"; checked: window.armSource === "snapshot"; onToggled: window.armSource = "snapshot" }
                 RadioButton { text: "official mirrors"; checked: window.armSource === "official"; onToggled: window.armSource = "official" }
+                RadioButton { text: "Omarchy's tested copy"; checked: window.armSource === "snapshot"; onToggled: window.armSource = "snapshot" }
             }
         }
     }

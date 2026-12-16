@@ -45,7 +45,7 @@ PACKAGES=(
   mkinitcpio systemd-ukify limine limine-mkinitcpio-hook efibootmgr
   btrfs-progs dosfstools cryptsetup
   networkmanager sudo nano man-db
-  plymouth breeze-plymouth                              # draws the disk passphrase prompt on the screen
+  plymouth                                              # draws the disk passphrase prompt on the screen
   zram-generator                                        # compressed swap in memory
 )
 
@@ -225,8 +225,8 @@ esp_look() {
 
 # Every partition of a GPT disk, in the order they lie on it, and whether an install may take its place ("pick").
 # Pickable, by partition type only (never by the file system on it: the firmware's ToolsFv holds ext4): a Linux
-# partition (Linux file system, root, home, swap, LVM; encrypted ones too), such as a previous install's ARCH_ROOT or
-# another distribution's; or an EFI partition Windows doesn't start from, such as a previous install's ARCH_EFI.
+# partition (Linux file system, root, home, swap, LVM; encrypted ones too), such as a previous install's BOOTAARCH_ROOT (ARCH_ROOT before 2026-12-16) or
+# another distribution's; or an EFI partition Windows doesn't start from, such as a previous install's BOOTAARCH_EFI (ARCH_EFI before).
 # Never: Windows' partitions, the laptop's firmware partitions, any other type, anything in use, or an EFI partition
 # that can't be read. One per line, tab-separated:
 #   node  lo  hi  size  fstype  partlabel  label  kind  status  os_name  partner  booted  detail
@@ -362,7 +362,7 @@ pick_region() {
 # ways: what can be done with it, comma-separated, safest first:
 #   free     into its unallocated space (nothing existing changes)
 #   blank    a new partition table on a disk with nothing on it
-#   pick     delete partitions you pick, side by side (a previous install's ARCH_EFI and ARCH_ROOT, another
+#   pick     delete partitions you pick, side by side (a previous install's BOOTAARCH_EFI and BOOTAARCH_ROOT, another
 #            distribution's...), and install in the space they used: given as pick:<partition>+<partition>...
 #   erase    erase the whole disk: only a disk holding nothing but Linux, EFI and Windows partitions
 # CANDIDATES: the disks with some way; BLANK: the blank ones.
@@ -441,7 +441,7 @@ say "  aarch64: yes"
 [[ -d /sys/firmware/efi ]] || die "not started in UEFI mode"
 say "  UEFI: yes"
 # Right after the stick starts, the network may still be coming up: wait up to 30 seconds for it.
-online() { curl -fsS -o /dev/null --max-time 10 https://pkgs.omarchy.org/ 2>/dev/null; }
+online() { curl -fsSIL -o /dev/null --max-time 10 http://mirror.archlinuxarm.org/aarch64/core/core.db 2>/dev/null; }
 # The live system's clock starts a month or more behind, which makes the server's certificate look not yet valid:
 # set it first (files/live/bootaarch-set-clock).
 if [[ -x /usr/lib/bootaarch/bootaarch-set-clock && $DRY_RUN != 1 ]]; then
@@ -469,8 +469,9 @@ say "    rc      release candidates: newer, less tested"
 ask CHANNEL "Omarchy channel" stable
 [[ $CHANNEL == stable || $CHANNEL == rc ]] || die "channel must be stable or rc"
 
-# Omarchy keeps a copy of Arch Linux ARM taken when each of its channels was tested. Arch Linux ARM's own
-# mirrors are newer, but that combination with Omarchy's kernel hasn't been tested by anyone yet.
+# Arch Linux ARM comes from its own mirrors: only what it doesn't package comes from Omarchy's servers. Omarchy also
+# keeps a copy of Arch Linux ARM taken when each of its channels was tested: a choice for when a newer package doesn't
+# work with its kernel, never the default.
 case $CHANNEL in
   stable) SNAPSHOT=https://arm-stable-mirror.omarchy.org ;;
   rc)     SNAPSHOT=https://arm-rc-mirror.omarchy.org ;;
@@ -479,9 +480,9 @@ OFFICIAL=http://mirror.archlinuxarm.org   # plain HTTP; pacman checks every pack
 dated() { curl -fsIL --max-time 10 "$1/aarch64/core/core.db" | sed -n 's/^[Ll]ast-[Mm]odified: *//p' | tail -1 | tr -d '\r'; }
 say ""
 say "  Arch Linux ARM (core, extra, alarm), from:"
+say "    official  Arch Linux ARM's own mirrors, updated $(dated "$OFFICIAL" || echo '?') (default)"
 say "    snapshot  Omarchy's copy tested with the $CHANNEL kernel, updated $(dated "$SNAPSHOT" || echo '?')"
-say "    official  Arch Linux ARM's own mirrors, updated $(dated "$OFFICIAL" || echo '?')"
-ask ARM_SOURCE "Arch Linux ARM from" snapshot
+ask ARM_SOURCE "Arch Linux ARM from" official
 case $ARM_SOURCE in
   snapshot) MIRROR="$SNAPSHOT/\$arch/\$repo" ;;
   official) MIRROR="$OFFICIAL/\$arch/\$repo" ;;
@@ -607,7 +608,7 @@ say "  new partitions in space no partition uses, and checks afterwards that eve
 say "  Make room first if you need to, for example by shrinking Windows' partition in Windows' Disk Management."
 say "  Only if you choose it, and type DELETE to confirm, it can instead:"
 say "    pick     delete partitions you pick, side by side, and install in the space they used (with the"
-say "             unallocated space next to them): a previous install's ARCH_EFI and ARCH_ROOT, another"
+say "             unallocated space next to them): a previous install's BOOTAARCH_EFI and BOOTAARCH_ROOT, another"
 say "             distribution's (Ubuntu's)... Only Linux partitions, and EFI partitions Windows doesn't start from."
 say "    erase    erase a whole disk, Windows included, but never one holding a Snapdragon laptop's firmware"
 say "             partitions (or any partition that isn't Linux's, EFI's or Windows')"
@@ -755,7 +756,11 @@ ROOT_SECTORS=$(( (FREE_START + FREE_SECTORS - ROOT_START) / MIB * MIB ))
 (( ROOT_SECTORS * SECTOR >= (MIN_GIB - 2) * 1024**3 )) || die "the unallocated space is too small once aligned. Nothing was changed."
 
 ask ENCRYPT "Encrypt the new system (asks a passphrase at every boot)" yes
-ask NEW_HOSTNAME "Computer name" "arch"
+ask NEW_HOSTNAME "Computer name (letters, digits and -)" ""
+until [[ $NEW_HOSTNAME =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]]; do
+  [[ -n ${ANSWER_NEW_HOSTNAME:-} ]] && die "the computer name is letters, digits and - (not first or last)"
+  ask NEW_HOSTNAME "Computer name (letters, digits and -)" ""
+done
 ask NEW_USER "Your user name" "user"
 [[ $NEW_USER =~ ^[a-z_][a-z0-9_-]*$ ]] || die "user names are lower-case letters, digits, - and _"
 ask TIMEZONE "Time zone" "$(timedatectl show -p Timezone --value 2>/dev/null || echo UTC)"
@@ -817,8 +822,8 @@ else
   lsblk -o NAME,SIZE,FSTYPE,PARTLABEL "$DISK" | sed 's/^/    /'
 fi
 say "  Added in $(case $MODE in pick) echo "the space ${DELETED_PARTITIONS[*]} used, with the unallocated space next to them" ;; *) echo "its unallocated space" ;; esac):"
-say "    ARCH_EFI   $(( EFI_SECTORS * SECTOR / 1024**3 )) GiB  new EFI partition (FAT32): Limine and the boot images. Windows' EFI partition is not touched."
-say "    ARCH_ROOT  $(( ROOT_SECTORS * SECTOR / 1024**3 )) GiB  $([[ $ENCRYPT == yes ]] && echo 'LUKS2 encrypted, then ')btrfs: subvolumes @ (/), @home, @log, @pkg"
+say "    BOOTAARCH_EFI   $(( EFI_SECTORS * SECTOR / 1024**3 )) GiB  new EFI partition (FAT32): Limine and the boot images. Windows' EFI partition is not touched."
+say "    BOOTAARCH_ROOT  $(( ROOT_SECTORS * SECTOR / 1024**3 )) GiB  $([[ $ENCRYPT == yes ]] && echo 'LUKS2 encrypted, then ')btrfs: subvolumes @ (/), @home, @log, @pkg"
 say "  The firmware gets a boot entry named \"Limine\" (the boot menu that starts bootaarch), added last: whatever starts first today still does,"
 say "  and the setting LoaderFeatures, so the boot image never writes to Windows' EFI partition (step 11 explains)."
 if [[ -n ${ANSWER_CONFIRM:-} ]]; then
@@ -942,8 +947,8 @@ trap rollback ERR
 ROLLBACK_ARMED=yes
 trap 'die "stopped (the installer was closed or interrupted)"' INT TERM HUP
 say "  New entries, appended to the table (sfdisk --append adds; it never rewrites existing entries):"
-NEW_TABLE="start=$EFI_START, size=$EFI_SECTORS, type=U, name=ARCH_EFI
-start=$ROOT_START, size=$ROOT_SECTORS, type=L, name=ARCH_ROOT"
+NEW_TABLE="start=$EFI_START, size=$EFI_SECTORS, type=U, name=BOOTAARCH_EFI
+start=$ROOT_START, size=$ROOT_SECTORS, type=L, name=BOOTAARCH_ROOT"
 sed 's/^/    | /' <<<"$NEW_TABLE"
 if [[ $DRY_RUN == 1 ]]; then
   say "  (dry run: not written)"
@@ -961,35 +966,35 @@ else
   mapfile -t NEW_PARTITIONS < <(comm -13 <(partition_lines <<<"$BEFORE" | sort) <(partition_lines <<<"$AFTER" | sort) | awk '{print $1}')
   (( ${#NEW_PARTITIONS[@]} == 2 )) || { say "  expected 2 new partitions, found ${#NEW_PARTITIONS[@]}"; false; }
   new_lines=$(comm -13 <(partition_lines <<<"$BEFORE" | sort) <(partition_lines <<<"$AFTER" | sort))
-  EFI_DEV=$(grep -F 'name="ARCH_EFI"' <<<"$new_lines" | awk '{print $1}')
-  ROOT_PART=$(grep -F 'name="ARCH_ROOT"' <<<"$new_lines" | awk '{print $1}')
+  EFI_DEV=$(grep -F 'name="BOOTAARCH_EFI"' <<<"$new_lines" | awk '{print $1}')
+  ROOT_PART=$(grep -F 'name="BOOTAARCH_ROOT"' <<<"$new_lines" | awk '{print $1}')
   [[ " ${NEW_PARTITIONS[*]} " == *" $EFI_DEV "* && " ${NEW_PARTITIONS[*]} " == *" $ROOT_PART "* ]] ||
-    { say "  the new partitions aren't the ones named ARCH_EFI and ARCH_ROOT"; false; }
+    { say "  the new partitions aren't the ones named BOOTAARCH_EFI and BOOTAARCH_ROOT"; false; }
   [[ -b $EFI_DEV && -b $ROOT_PART ]] || { say "  $EFI_DEV or $ROOT_PART didn't appear"; false; }
-  say "  Every existing partition is unchanged. New: $EFI_DEV (ARCH_EFI), $ROOT_PART (ARCH_ROOT)."
+  say "  Every existing partition is unchanged. New: $EFI_DEV (BOOTAARCH_EFI), $ROOT_PART (BOOTAARCH_ROOT)."
 fi
 
 step "Format the two new partitions"
-run mkfs.fat -F 32 -n ARCH_EFI "$EFI_DEV"
+run mkfs.fat -F 32 -n BOOTAA_EFI "$EFI_DEV"   # FAT labels hold 11 characters
 ROOT_DEV=$ROOT_PART
 if [[ $ENCRYPT == yes ]]; then
   if [[ -n $PASSPHRASE ]]; then
     # From the installer window, through a pipe: printf is part of bash, so the passphrase is in no command line.
     say "  The disk passphrase from the installer window goes to cryptsetup through a pipe (--key-file=-)."
-    printf '  \033[36m$ cryptsetup luksFormat --type luks2 --label ARCH_ROOT --batch-mode --key-file=- %s\033[0m\n' "$ROOT_PART"
+    printf '  \033[36m$ cryptsetup luksFormat --type luks2 --label BOOTAARCH_ROOT --batch-mode --key-file=- %s\033[0m\n' "$ROOT_PART"
     [[ $DRY_RUN == 1 ]] || printf '%s' "$PASSPHRASE" |
-      cryptsetup luksFormat --type luks2 --label ARCH_ROOT --batch-mode --key-file=- "$ROOT_PART"
+      cryptsetup luksFormat --type luks2 --label BOOTAARCH_ROOT --batch-mode --key-file=- "$ROOT_PART"
     printf '  \033[36m$ cryptsetup open --allow-discards --persistent --key-file=- %s %s\033[0m\n' "$ROOT_PART" "$MAPPER"
     [[ $DRY_RUN == 1 ]] || printf '%s' "$PASSPHRASE" |
       cryptsetup open --allow-discards --persistent --key-file=- "$ROOT_PART" "$MAPPER"
   else
     say "  Choose the disk passphrase (asked at every boot):"
-    run cryptsetup luksFormat --type luks2 --label ARCH_ROOT "$ROOT_PART"
+    run cryptsetup luksFormat --type luks2 --label BOOTAARCH_ROOT "$ROOT_PART"
     run cryptsetup open --allow-discards --persistent "$ROOT_PART" "$MAPPER"
   fi
   ROOT_DEV=/dev/mapper/$MAPPER
 fi
-run mkfs.btrfs -f -L arch "$ROOT_DEV"
+run mkfs.btrfs -f -L bootaarch "$ROOT_DEV"
 run mount "$ROOT_DEV" /mnt
 for subvolume in @ @home @log @pkg; do run btrfs subvolume create "/mnt/$subvolume"; done
 run umount /mnt
@@ -1056,7 +1061,7 @@ write "$TARGET/etc/limine-entry-tool.d/00-bootaarch.conf" <<EOF
 TARGET_OS_NAME="bootaarch"
 ESP_PATH="/boot"
 ENABLE_UKI=yes
-CUSTOM_UKI_NAME="arch"
+CUSTOM_UKI_NAME="bootaarch"
 ENABLE_LIMINE_FALLBACK=yes
 # The new boot entry goes last: whatever the firmware starts first today (Windows) still starts first.
 UEFI_BOOT_ORDER=last
@@ -1135,6 +1140,10 @@ KERNEL_CMDLINE[default]+=" clk_ignore_unused pd_ignore_unused arm64.nopauth syst
 EOF
 fi
 write "$TARGET/etc/hostname" <<<"$NEW_HOSTNAME"
+# The system's own name (Plasma's About page, the console's login banner): bootaarch, not the distribution's. No package
+# owns /etc/os-release (systemd links it to /usr/lib/os-release only where it's missing), so updates leave it.
+run rm -f "$TARGET/etc/os-release"
+write "$TARGET/etc/os-release" <"$here/files/os-release"
 write "$TARGET/etc/vconsole.conf" <<<"KEYMAP=us"
 pause
 
@@ -1190,7 +1199,7 @@ install_vivobook_adsp() (
 # --disable-download-timeout: pacman otherwise gives up on a server that stalls for 10 seconds, which stopped an S15
 # install at pkgs.omarchy.org (2026-12-13). A failed try keeps what it downloaded, so the next only gets the rest.
 for try in 1 2 3; do
-  run pacstrap -c -C "$WORK/pacman.conf" -K "$TARGET" "${ALL[@]}" --disable-download-timeout && break
+  run pacstrap -c -M -C "$WORK/pacman.conf" -K "$TARGET" "${ALL[@]}" --disable-download-timeout && break
   (( try < 3 )) || die "Downloading the packages failed 3 times; the error is just above. Check the network, then restart and run the installer again."
   say "  The download failed (try $try of 3); trying again in 10 seconds."
   sleep 10
@@ -1243,7 +1252,9 @@ else
 fi
 chroot_run passwd -l root
 # Plymouth's Breeze theme, as KDE draws it, for the passphrase prompt (set before step 11 builds the boot image).
-chroot_run plymouth-set-default-theme breeze
+# bgrt: the laptop maker's logo from the firmware (where it gives one) and a spinner, with no distribution's name
+# (breeze-plymouth's splash carries the name its packager built in: "Arch Linux ARM").
+chroot_run plymouth-set-default-theme bgrt
 
 step "11. Boot image and Limine"
 [[ $SNAPDRAGON == yes && $MODEL == none ]] && chroot_run /usr/local/bin/bootaarch-uki-conf
@@ -1283,7 +1294,7 @@ cat <<EOF
   How updates work on this system, honestly:
     sudo pacman -Syu updates everything at once: [omarchy] ($CHANNEL), then Arch Linux ARM ($ARM_SOURCE).
     When both have a package, Omarchy's build is used (the list in step 6).
-    Never update only some packages (pacman -Sy then -S one package): Arch doesn't support partial updates.
+    Never update only some packages (pacman -Sy then -S one package): the system doesn't support partial updates.
     The kernel is linux-omarchy. A kernel update rebuilds the boot image automatically (limine-mkinitcpio-hook).
 
   After the restart: Plasma's login screen. Log in as $NEW_USER; Wi-Fi is in the panel's network icon.

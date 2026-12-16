@@ -81,12 +81,12 @@ void Backend::checkNetwork() {
         emit onlineChanged();
         p->deleteLater();
     });
-    // The same check install.sh makes: the package server answers, over HTTPS, after the clock is set (a clock behind
-    // makes its certificate look not yet valid; files/live/bootaarch-set-clock). Only curl's first line: the rest of
+    // The same check install.sh makes: Arch Linux ARM's mirror answers, after the clock is set (a clock behind makes
+    // HTTPS certificates, such as Omarchy's repo's, look not yet valid; files/live/bootaarch-set-clock). Only curl's first line: the rest of
     // its certificate error is advice to visit a web page.
     const QString script = R"sh(clock=/usr/lib/bootaarch/bootaarch-set-clock
 [[ -x $clock ]] && "$clock" 2>/dev/null
-out=$(curl -fsS -o /dev/null --max-time 8 https://pkgs.omarchy.org/ 2>&1) && exit 0
+out=$(curl -fsSIL -o /dev/null --max-time 8 http://mirror.archlinuxarm.org/aarch64/core/core.db 2>&1) && exit 0
 rc=$?
 echo "${out%%$'\n'*}"
 echo "(Clock: $(date -u '+%F %H:%M UTC').)"
