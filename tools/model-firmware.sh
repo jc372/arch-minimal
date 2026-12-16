@@ -42,11 +42,14 @@ stage() {
   (( ${#packages[@]} )) || die "[omarchy] lists no laptop firmware packages"
   # pkgs.omarchy.org stalls now and then: try again, keeping what already arrived.
   local try
+  echo "Downloading ${#packages[@]} laptop firmware packages (about 1 GB the first time; later builds reuse the cache)."
   for try in 1 2 3 4 5 6; do
     as_root pacman --config "$conf" --dbpath "$db" --cachedir "$cache" --logfile /dev/null -Sw --noconfirm \
-      --disable-download-timeout "${packages[@]}" >/dev/null 2>&1 && break
+      --disable-download-timeout "${packages[@]}" && break
     (( try < 6 )) || die "couldn't download the laptop firmware packages"
+    echo "The download stopped; retrying ($try of 5), keeping what already arrived."
   done
+  echo "Download finished; unpacking each package files (a few minutes)."
   mapfile -t files < <(pacman --config "$conf" --dbpath "$db" -Sp --print-format '%f' "${packages[@]}")
 
   local out=$root/usr/lib/bootaarch

@@ -6,6 +6,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 if ((Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture -ne 12) {
     throw 'The bootaarch builder requires Windows on Arm (ARM64).'
 }
@@ -75,14 +76,14 @@ $linuxBootstrap = (Invoke-Wsl ($guest + @('wslpath', '-u', $bootstrap)) | Out-St
 # ISO through DrvFs, which produced a checksum mismatch on the first test.
 $image = $null
 $expected = $null
-Invoke-Wsl ($guest + @('/bin/bash', $linuxBootstrap, $Channel, '--build-only')) | ForEach-Object {
-    $line = $_ -replace '\x00', ''
-    if ($line -match '^BOOTAARCH_IMAGE=(bootaarch-[0-9]{8}\.iso) ([0-9a-f]{64})\s*$') {
-        $image = $Matches[1]
-        $expected = $Matches[2]
-    } else {
-        Write-Host $_
-    }
+# Let wsl.exe write straight to the console: piping it through PowerShell garbled the text and staircased the lines.
+$buildArgs = $guest + @('/bin/bash', $linuxBootstrap, $Channel, '--build-only') | ForEach-Object { '"' + $_ + '"' }
+$run = Start-Process -FilePath wsl.exe -ArgumentList $buildArgs -NoNewWindow -Wait -PassThru
+if ($run.ExitCode -ne 0) { throw "The build failed (exit code $($run.ExitCode)). Review the output above." }
+$result = (Invoke-Wsl ($guest + @('/bin/cat', '/home/builder/bootaarch/build/last-image')) | Out-String) -replace '\x00', ''
+if ($result.Trim() -match '^BOOTAARCH_IMAGE=(bootaarch-[0-9]{8}\.iso) ([0-9a-f]{64})$') {
+    $image = $Matches[1]
+    $expected = $Matches[2]
 }
 if (-not $image -or -not $expected) { throw 'The build did not return a verified ISO and SHA-256.' }
 

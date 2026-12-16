@@ -52,7 +52,8 @@ PACKAGES=(
 )
 
 say()  { printf '%s\n' "$*"; }
-step() { printf '\n\033[1m━━ %s\033[0m\n' "$*"; }
+# stty: pacstrap and unshare can leave the terminal without newline translation, which staircases the output.
+step() { [[ -t 1 ]] && stty opost onlcr 2>/dev/null; printf '\n\033[1m== %s\033[0m\n' "$*"; }
 die()  { printf 'build-image.sh: %s\n' "$*" >&2; exit 1; }
 # Runs a command as root inside a user namespace: files it makes belong to root in the image.
 as_root() { unshare --map-auto --map-root-user "$@"; }
@@ -186,6 +187,7 @@ as_root rm -rf "$ROOT/root/bootaarch"
 as_root mkdir -p "$ROOT/root/bootaarch"
 tar -C "$here" --exclude=./build --exclude=./.git --exclude=./gui/packaging/src --exclude=./gui/packaging/pkg -cf - . | as_root tar -C "$ROOT/root/bootaarch" -xf -
 # The graphical installer, a window in front of install.sh (gui/), into the live system itself.
+say "Building the graphical installer (compiles Qt code; a few minutes; log: build/installer-gui-build.log)..."
 "$here/tools/build-installer-gui.sh" >/dev/null 2>"$here/build/installer-gui-build.log"
 # Not --needed: a rebuilt package must replace the one a reused live system already has.
 installer_pkg=$(echo "$here"/build/packages/bootaarch-installer-*.pkg.tar.zst)
@@ -193,6 +195,7 @@ pacstrap -N -M -C "$BUILD/pacman.conf" -U "$ROOT" "$installer_pkg"
 # The very build just made, with its dependencies (the live system is reused, so an older one could be there).
 live_has "$(pacman --config "$BUILD/pacman.conf" -Qp "$installer_pkg" | tr ' ' =)" qt6-declarative inter-font
 # The Jigs package the installer adds to the new system (tools/build-jigs.sh made it).
+say "Building Jigs (a few minutes; log: build/jigs-build.log)..."
 "$here/tools/build-jigs.sh" >/dev/null 2>"$here/build/jigs-build.log"
 as_root install -Dm644 -t "$ROOT/root/bootaarch/packages" "$here"/build/packages/jigs-*.pkg.tar.zst
 

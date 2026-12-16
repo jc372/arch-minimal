@@ -61,7 +61,7 @@ read -r expected filename <"$build/$image.sha256"
 [[ $expected =~ ^[0-9a-f]{64}$ && $filename == "$image" ]]
 if [[ $output == --build-only ]]; then
   # PowerShell handles the transfer through the Windows filesystem, not DrvFs.
-  printf 'BOOTAARCH_IMAGE=%s %s\n' "$image" "$expected"
+  printf 'BOOTAARCH_IMAGE=%s %s\n' "$image" "$expected" >"$build/last-image"
   exit 0
 fi
 
