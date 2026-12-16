@@ -6,7 +6,164 @@ Formerly arch-minimal; old links redirect here.
 
 bootaarch releases the source and tools to build your own installer ISO. Redistribution rights for
 some of the OEM firmware used in the image remain unverified, so the project is switching to local
-builds. [Build the ISO](#build-the-iso) before following the installation steps.
+builds. Keep your locally generated image for your own use.
+
+## Instructions for building the ISO in Windows
+
+Use **Windows 11 on Arm**, an internet connection, and WSL 2. The builder imports **Arch Linux ARM** into
+WSL, so you do not need to install Ubuntu or find Arch Linux ARM in the Microsoft Store. If Windows is
+running in a VM, its host must expose nested virtualization for WSL 2. The end-to-end Windows build is
+pending its first hardware test.
+
+### Install WSL 2
+
+If WSL 2 is already installed, skip this step. Otherwise, open **PowerShell as Administrator** and run:
+
+```powershell
+wsl --install --no-distribution
+```
+
+Restart Windows if prompted. Open a regular PowerShell window for the remaining steps.
+
+### Build with one script
+
+```powershell
+$download = Join-Path $HOME 'Downloads\bootaarch'
+New-Item -ItemType Directory -Force -Path $download | Out-Null
+Set-Location -LiteralPath $download
+
+curl.exe --fail --location --output build-windows.ps1 https://raw.githubusercontent.com/thinhammer/bootaarch/main/build-windows.ps1
+if ($LASTEXITCODE -ne 0) { throw 'Could not download build-windows.ps1.' }
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-windows.ps1
+```
+
+| What | Where it goes |
+| --- | --- |
+| PowerShell script | `%USERPROFILE%\Downloads\bootaarch\build-windows.ps1` |
+| Arch Linux ARM download and Linux build helper | `%LOCALAPPDATA%\bootaarch-build\` |
+| WSL 2 distro and its virtual disk | `bootaarch-build`, stored under `%LOCALAPPDATA%\bootaarch-build\wsl\` |
+| Source checkouts and build dependencies | Inside `bootaarch-build`. The source checkouts are in `/home/builder/`. |
+| Finished ISO and SHA-256 checksum | `%USERPROFILE%\Downloads\bootaarch\` |
+
+The script downloads the roughly 830 MB Arch Linux ARM filesystem from an Arch Linux ARM mirror and
+verifies it before import. The build downloads the bootaarch and Jigs source from GitHub, then gets Linux
+packages and firmware from Arch Linux ARM and Omarchy. It verifies the finished ISO and copies it to
+Windows. Add `-Channel rc` to the last PowerShell command to select Omarchy RC, or
+`-OutputDirectory 'D:\ISOs'` to choose a different output folder.
+
+### Build manually
+
+These steps use a separate WSL distro named `bootaarch-manual`. Choose this path if you want to run
+the download, import and build yourself.
+
+**1. Download, verify and import Arch Linux ARM.** Run in regular PowerShell:
+
+```powershell
+$state = Join-Path $env:LOCALAPPDATA 'bootaarch-manual'
+$instance = Join-Path $state 'wsl'
+$archive = Join-Path $state 'ArchLinuxARM-aarch64.tar.gz'
+$tarPath = Join-Path $state 'ArchLinuxARM-aarch64.tar'
+$expected = '42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319'
+New-Item -ItemType Directory -Force -Path $instance | Out-Null
+
+curl.exe --fail --location --output $archive https://ca.us.mirror.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+if ($LASTEXITCODE -ne 0) { throw 'The Arch Linux ARM download failed.' }
+if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+    throw 'The Arch Linux ARM checksum does not match. Stop before importing.'
+}
+
+$source = [IO.File]::OpenRead($archive)
+try {
+    $gzip = [IO.Compression.GzipStream]::new($source, [IO.Compression.CompressionMode]::Decompress)
+    try {
+        $tar = [IO.File]::Create($tarPath)
+        try { $gzip.CopyTo($tar) } finally { $tar.Dispose() }
+    } finally { $gzip.Dispose() }
+} finally { $source.Dispose() }
+
+wsl --import bootaarch-manual $instance $tarPath --version 2
+if ($LASTEXITCODE -ne 0) { throw 'The WSL import failed.' }
+Remove-Item -LiteralPath $tarPath
+wsl -d bootaarch-manual -u root --cd /
+```
+
+The archive and virtual disk stay under `%LOCALAPPDATA%\bootaarch-manual\`. For a later build, open
+the existing distro with the last `wsl` command and skip the import.
+
+**2. Install build tools and prepare the build user.** Run in the Arch Linux ARM root shell that opened:
+
+```bash
+set -e
+pacman-key --init
+pacman-key --populate archlinuxarm
+pacman -Syu --needed base-devel git curl cmake qt6-base qt6-declarative \
+  arch-install-scripts systemd-ukify dosfstools mtools libisoburn squashfs-tools openssh polkit python
+
+keyring=$(mktemp)
+commit=72dcd7725dfb1023b2e83511ba49f89a874d0415
+curl -fsSL "https://raw.githubusercontent.com/omacom/omarchy-pkgs/$commit/pkgbuilds/omarchy-keyring/omarchy.gpg" -o "$keyring"
+keys=$(gpg --batch --show-keys --with-colons "$keyring" |
+  awk -F: '$1 == "pub" { primary = 1 } $1 == "fpr" && primary { print $10; primary = 0 }')
+expected=$'40DFB630FF42BCFFB047046CF0134EE680CAC571\n0C370F6E842C95CE724A651F8421F6BC798B6132'
+test "$keys" = "$expected"
+pacman-key --add "$keyring"
+while IFS= read -r fingerprint; do
+  pacman-key --lsign-key "$fingerprint"
+done <<<"$keys"
+rm -- "$keyring"
+
+id builder >/dev/null 2>&1 || useradd --create-home --shell /bin/bash builder
+runuser -u builder -- unshare --map-auto --map-root-user --mount true
+runuser -u builder -- /bin/bash
+```
+
+If the namespace check fails, stop and report its error. The ISO builder needs those Linux namespaces.
+
+**3. Download the sources and build the ISO.** Run in the `builder` shell that opened:
+
+```bash
+cd "$HOME"
+git clone https://github.com/thinhammer/bootaarch.git
+git clone https://github.com/thinhammer/jigs.git
+cd bootaarch
+bash build-image.sh stable
+```
+
+For a later build, update the existing checkouts with `git -C ~/bootaarch pull --ff-only` and
+`git -C ~/jigs pull --ff-only` before running the builder again. The ISO and checksum are written to
+`/home/builder/bootaarch/build/` inside WSL.
+
+**4. Copy and verify the result in Windows.** Open a separate regular PowerShell window:
+
+```powershell
+$build = '\\wsl.localhost\bootaarch-manual\home\builder\bootaarch\build'
+$output = Join-Path $HOME 'Downloads\bootaarch'
+New-Item -ItemType Directory -Force -Path $output | Out-Null
+
+$iso = Get-ChildItem -LiteralPath $build -Filter 'bootaarch-*.iso' |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if (-not $iso) { throw 'No bootaarch ISO was found. Check the build output.' }
+$checksum = $iso.FullName + '.sha256'
+$expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
+Copy-Item -LiteralPath $iso.FullName, $checksum -Destination $output -ErrorAction Stop
+if ((Get-FileHash -LiteralPath (Join-Path $output $iso.Name) -Algorithm SHA256).Hash -ne $expected) {
+    throw 'The ISO checksum does not match.'
+}
+Get-Item -LiteralPath (Join-Path $output $iso.Name)
+```
+
+### Write the USB installer
+
+Download the Windows ARM64 version of [Rufus](https://rufus.ie/en/). Select the verified
+`bootaarch-YYYYMMDD.iso` from `Downloads\bootaarch` and the USB stick you want to overwrite. If Rufus
+offers a choice, select **DD Image mode**. Then follow
+[Install alongside Windows](#install-alongside-windows).
+
+[Microsoft's WSL installation guide](https://learn.microsoft.com/windows/wsl/install) ·
+[Importing a custom WSL distribution](https://learn.microsoft.com/windows/wsl/use-custom-distro)
+
+## About bootaarch
 
 It uses [Omarchy’s](https://github.com/basecamp/omarchy) Snapdragon kernel, device trees, firmware and
 hardware support packages, while KDE Plasma, the base system and most applications come from the
@@ -58,7 +215,8 @@ before making any other changes.
 
 ### Prepare the installer ISO
 
-Follow [Build the ISO](#build-the-iso) to create and verify your image. Use that ISO in the next step.
+Build and verify the image using the [Windows instructions](#instructions-for-building-the-iso-in-windows)
+or the [AArch64 Linux instructions](#build-on-aarch64-linux). Write it to a USB stick before continuing.
 
 ### Boot the installer
 
@@ -167,38 +325,7 @@ and expected and observed behavior. For installer failures, copy `/tmp/bootaarch
 live system before rebooting. For runtime failures, include `uname -r` and relevant kernel log entries.
 Remove personal information and credentials before posting.
 
-## Build the ISO
-
-bootaarch publishes source and build tools because redistribution rights for some of the OEM firmware
-in the ISO remain unverified. Your build downloads packages directly from Arch Linux ARM and Omarchy.
-Keep the generated image for your own use.
-
-### Windows 11 on Arm
-
-Install WSL 2 if needed. Run the installation command in an administrator PowerShell and restart if
-Windows prompts you:
-
-```powershell
-wsl --install --no-distribution
-```
-
-In a regular PowerShell window, download and run the builder:
-
-```powershell
-curl.exe -fL -o build-windows.ps1 https://raw.githubusercontent.com/thinhammer/bootaarch/main/build-windows.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-windows.ps1
-```
-
-The script downloads the Arch Linux ARM filesystem, checks its SHA-256, and imports it as a dedicated
-WSL 2 instance named `bootaarch-build`. It builds in the Linux filesystem and copies the verified ISO
-and checksum to `Downloads\bootaarch`. Use `-Channel rc` to select Omarchy RC. Windows on x64 requires
-a separate AArch64 build environment. When Windows itself runs in a VM, the host must expose nested
-virtualization for WSL 2. The end-to-end Windows build is pending its first hardware test.
-
-[Microsoft's WSL installation guide](https://learn.microsoft.com/windows/wsl/install) ·
-[Importing a custom WSL distribution](https://learn.microsoft.com/windows/wsl/use-custom-distro)
-
-### AArch64 Linux
+## Build on AArch64 Linux
 
 Run the build as a regular user on Arch Linux ARM with working user namespaces and an internet
 connection. The builder uses Arch's `pacstrap`, `arch-chroot` and `makepkg`.
