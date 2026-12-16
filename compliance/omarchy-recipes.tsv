@@ -1,0 +1,13 @@
+# Verified recipe mappings for Omarchy packages mirrored by tools/mirror-omarchy.sh.
+# Format (tab-separated): pkgname<TAB>arch<TAB>recipe_path<TAB>recipe_commit<TAB>pkgver<TAB>upstream_url<TAB>upstream_sha256
+# A package is mirrored only when a row here names the exact pkgver and the recipe at recipe_commit declares the same
+# pkgver/pkgrel; the recipe archive (patches included) plus any upstream tarball is published under sources/ with the
+# binaries. Update or add rows when upstream versions change; the mirror refuses to upload without a verified row.
+# recipe_path is relative to pkgbuilds/ in https://github.com/omacom/omarchy-pkgs.
+# upstream_url/-sha256: the upstream source tarball the recipe builds from, verified by sha256 before publishing ('-'
+# when all sources are files inside the recipe directory).
+pkgname	arch	recipe_path	recipe_commit	pkgver	upstream_url	upstream_sha256
+linux-omarchy	aarch64	linux-omarchy-aarch64	ffcda51f7054ba85a9c7f442f1bab4205d55133b	7.3.6-47	https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.6.tar.xz	8183d475a76a0faffa92d6cd500af421f589dfd0300a0f1060bb875e11d45723
+linux-omarchy-dtbs	aarch64	linux-omarchy-dtbs	698397cc0686bd7f0734da038f7a7ff25a2c5119	7.3-141	-	-
+systemd-stub-omarchy	aarch64	systemd-stub-omarchy	b814758c8f3ab7c0c42f4bd427a7b1352d161c6e	262.2-2	https://github.com/systemd/systemd/archive/refs/tags/v262.2.tar.gz	116432ee9dce9bfef4c7da7963c6de41899ab44197f2876ee99545707a5c7c1f
+omarchy-keyring	aarch64	omarchy-keyring	72dcd7725dfb1023b2e83511ba49f89a874d0415	20261203-2	-	-

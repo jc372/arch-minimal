@@ -21,10 +21,15 @@ advice; unresolved items are kept visible as `PENDING` so a release cannot silen
 The same directory is copied into the ISO at `/usr/share/bootaarch/compliance/`, and a dated copy stays at
 `build/compliance-<date>/` next to the ISO for upload with the release.
 
-`tools/compliance-check.sh check DIR ISO [--release]` runs as the last build step. Without `--release` (development
-builds) missing approvals are reported as findings and the image is stamped **NOT CLEARED FOR PUBLIC
-REDISTRIBUTION**. With `--release` any finding fails the build, source URLs must return HTTP 200, and the ISO must
-be named `bootaarch-<YYYYMMDD>.iso`.
+`tools/compliance-check.sh check DIR ISO [--release]` runs as the last build step. It validates the artifact itself:
+the file must be an ISO9660 image with an El Torito boot record, and it must contain the compliance record at
+`/bootaarch-compliance` matching `DIR` byte for byte (build-image.sh copies it there before making the ISO). It then
+checks the embedded record: package manifest, licence texts, a firmware inventory with at least one package row, an
+approved sha256 for every firmware package, and a non-PENDING corresponding-source entry for every copyleft package
+(detecting SPDX expressions such as `(GPL-2.0-only AND MIT)` as well as plain names). Without `--release` findings
+are reported and the image is stamped **NOT CLEARED FOR PUBLIC REDISTRIBUTION** (exit 0 unless the ISO/record is
+structurally invalid). With `--release` any finding fails, source URLs must return HTTP 200, and the ISO must be
+named `bootaarch-<YYYYMMDD>.iso`.
 
 ## Approving an OEM firmware package
 

@@ -71,13 +71,16 @@ egress charges. A handful of 4 GB ISOs retained costs cents per month.
   db's sha256/size
 - a filtered `omarchy.db`/`omarchy.db.tar.gz` with only the mirrored packages (unsigned; clients keep
   `SigLevel = Required DatabaseOptional`)
-- `SHA256SUMS`, `PROVENANCE.txt` (versions, licences, sha256, recipe commit), `SOURCES.txt` (corresponding-source
-  references), `MIRROR-README.txt`
+- `sources/<pkg>/<ver>/`: the recipe archive from omarchy-pkgs at the verified commit (patches included), the upstream
+  source tarball where the recipe downloads one, and `SOURCE-MANIFEST.txt` with hashes. Recipe mappings live in
+  `compliance/omarchy-recipes.tsv`; the script verifies the recipe at that commit declares the same pkgver/pkgrel as
+  the mirrored package and refuses to upload on mismatch or when no mapping exists (no binaries without source)
+- `SHA256SUMS`, `SOURCES.sha256`, `PROVENANCE.txt` (versions, licences, sha256), `SOURCES.txt`, `MIRROR-README.txt`
 
-Default set: `linux-omarchy`, `linux-omarchy-dtbs`, `systemd-stub-omarchy`, `omarchy-keyring` (~198 MB). Packages
-whose `.PKGINFO` declares `LicenseRef-*` (all `*-firmware` packages) are refused. The first run is live at
-r2:thinhammer-mirror/omarchy/stable/aarch64/ served at https://mirror.thinhammer.com/omarchy/stable/aarch64/ (recipes commit 11bcb2b5). Before offering the
-kernel binaries as a complete GPL distribution, publish their source archives next to them and update `SOURCES.txt`.
+Default set: `linux-omarchy`, `linux-omarchy-dtbs`, `systemd-stub-omarchy`, `omarchy-keyring` (~198 MB binaries plus
+their sources). Packages whose `.PKGINFO` declares `LicenseRef-*` (all `*-firmware` packages) are refused. The mirror
+is live at https://mirror.thinhammer.com/omarchy/stable/aarch64/ with matching recipe commits and corresponding-source
+archives published alongside (see PROVENANCE.txt and sources/).
 
 Wiring the ISO to prefer the mirror (second fallback Server still Omarchy) comes after a pacman test against this
 URL; see `pacman.conf` / `install.sh`.

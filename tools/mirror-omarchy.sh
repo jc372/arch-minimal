@@ -114,35 +114,71 @@ mapfile -t dbdirs < <(find "$work/newdb" -mindepth 1 -maxdepth 1 -type d -printf
 tar -C "$work/newdb" -czf "$work/out/omarchy.db.tar.gz" "${dbdirs[@]}"
 cp "$work/out/omarchy.db.tar.gz" "$work/out/omarchy.db"
 
+# Verified recipe mappings and corresponding-source archives: binaries are only published together with the
+# matching recipe archive (patches included) and any upstream source tarball, verified against the mapping.
+recipe_file=${OMARCHY_RECIPES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/compliance/omarchy-recipes.tsv}
+[[ -f $recipe_file ]] || die "recipe mapping missing: $recipe_file"
+say "Publishing corresponding source for each package"
+git init -q --bare "$work/recipes"
+git -C "$work/recipes" config core.autocrlf false
+git -C "$work/recipes" remote add origin "$RECIPES_REPO"
+mkdir -p "$work/out/sources"
+declare -A source_lines=()
+for row in "${rows[@]}"; do
+  IFS=$'\t' read -r pkg ver lic fname sha <<<"$row"
+  map=$(awk -F'\t' -v p="$pkg" -v a="$ARCH" -v v="$ver" '!/^#/ && $1==p && $2==a && $5==v' "$recipe_file")
+  [[ -n $map ]] || die "no verified recipe mapping for $pkg $ver in $recipe_file"
+  IFS=$'\t' read -r _ _ recipe_path recipe_commit _ upstream_url upstream_sha <<<"$map"
+  say "  $pkg $ver <- pkgbuilds/$recipe_path@${recipe_commit:0:10}"
+  src=$(curl -fsSL --retry 3 "https://raw.githubusercontent.com/omacom/omarchy-pkgs/$recipe_commit/pkgbuilds/$recipe_path/PKGBUILD") ||
+    die "cannot fetch recipe $recipe_path@$recipe_commit"
+  rv=$(sed -n 's/^pkgver=//p' <<<"$src" | tr -d "'\""); rr=$(sed -n 's/^pkgrel=//p' <<<"$src" | head -1 | tr -d "'\"")
+  [[ -n $rv && "$rv-$rr" == "$ver" ]] ||
+    die "recipe $recipe_path@$recipe_commit builds $rv-$rr, not $ver: refusing to publish mismatched source"
+  outdir=$work/out/sources/$pkg/$ver
+  mkdir -p "$outdir"
+  git -C "$work/recipes" fetch -q --depth 1 origin "$recipe_commit" ||
+    die "cannot fetch omarchy-pkgs commit $recipe_commit"
+  git -C "$work/recipes" archive --format=tar.gz --prefix="recipe/" "$recipe_commit" "pkgbuilds/$recipe_path" \
+    >"$outdir/recipe-$recipe_commit.tar.gz"
+  published=("recipe-$recipe_commit.tar.gz")
+  if [[ $upstream_url != - ]]; then
+    upfile=$(basename "$upstream_url")
+    curl -fsSL --retry 3 -o "$outdir/$upfile" "$upstream_url" || die "cannot fetch upstream source $upstream_url"
+    echo "$upstream_sha  $outdir/$upfile" | sha256sum -c --quiet - ||
+      die "upstream source sha256 mismatch: $upfile"
+    published+=("$upfile")
+  fi
+  : >"$outdir/SOURCE-MANIFEST.txt"
+  printf 'package: %s %s (%s)\nrecipe: %s/pkbuilds/%s at %s\n' "$pkg" "$ver" "$lic" "$RECIPES_REPO" "$recipe_path" "$recipe_commit" >>"$outdir/SOURCE-MANIFEST.txt"
+  [[ $upstream_url != - ]] && printf 'upstream: %s (sha256 %s)\n' "$upstream_url" "$upstream_sha" >>"$outdir/SOURCE-MANIFEST.txt"
+  (cd "$outdir" && sha256sum "${published[@]}" >>SOURCE-MANIFEST.txt)
+  source_lines[$pkg]=$(printf '  sources/%s/%s/%s' "$pkg" "$ver" "$(IFS=,; echo "${published[*]}")")
+done
+
 # Records.
 (
   cd "$work/out"
   sha256sum omarchy.db omarchy.db.tar.gz ./*.pkg.tar.* ./*.pkg.tar.*.sig >SHA256SUMS 2>/dev/null || true
+  find sources -type f | sort | xargs -r sha256sum >SOURCES.sha256
 )
 {
   printf 'Omarchy package mirror (%s/%s)\n' "$CHANNEL" "$ARCH"
   printf 'Upstream: %s/%s/%s\n' "$UPSTREAM" "$CHANNEL" "$ARCH"
   printf 'Mirrored: %s\n' "$(date -u +%FT%TZ)"
-  printf 'Omarchy recipes commit: %s (%s/commit/%s)\n' "$commit" "$RECIPES_REPO" "$commit"
+  printf 'Verified recipes in compliance/omarchy-recipes.tsv; corresponding source published under sources/.\n'
   printf 'Only packages under open licenses are included. Per-laptop firmware is excluded (LicenseRef-proprietary).\n\n'
   printf 'pkgname\tpkgver\tlicense\tfilename\tsha256\n'
   printf '%s\n' "${rows[@]}"
 } >"$work/out/PROVENANCE.txt"
 {
-  printf '# Corresponding-source references\n'
-  printf 'Recipe commit: %s/commit/%s\n\n' "$RECIPES_REPO" "$commit"
-  while IFS=$'\t' read -r pkg ver lic fname sha; do
-    printf '%s %s (%s)\n' "$pkg" "$ver" "$lic"
-    printf '  build recipe: %s/blob/%s/pkgbuilds/%s/PKGBUILD\n' "$RECIPES_REPO" "$commit" "$pkg"
-    if [[ $pkg == systemd-stub-omarchy ]]; then
-      printf '  upstream source: https://github.com/systemd/systemd (version matching pkgver)\n'
-    elif [[ $pkg == linux-omarchy* ]]; then
-      printf '  upstream source: linux kernel tarball + patches listed in the recipe (cdn.kernel.org, recipe source=())\n'
-    else
-      printf '  upstream source: files in the recipe directory at the commit above\n'
-    fi
-  done <<<"$(printf '%s\n' "${rows[@]}" | sort)"
-  printf '\nPublish these source archives alongside the binaries to satisfy GPL/LGPL corresponding-source duties.\n'
+  printf '# Corresponding source published alongside the binaries (under sources/ in this directory)\n'
+  printf 'Recipe repository: %s (verified commits in compliance/omarchy-recipes.tsv)\n\n' "$RECIPES_REPO"
+  for row in "${rows[@]}"; do
+    IFS=$'\t' read -r pkg ver lic fname sha <<<"$row"
+    printf '%s %s (%s)\n%s\n' "$pkg" "$ver" "$lic" "${source_lines[$pkg]}"
+  done
+  printf '\nEach published source tree has a SOURCE-MANIFEST.txt with hashes and upstream URLs.\n'
 } >"$work/out/SOURCES.txt"
 cat >"$work/out/MIRROR-README.txt" <<EOF
 Omarchy mirror for bootaarch ($CHANNEL/$ARCH)

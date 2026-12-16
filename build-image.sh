@@ -367,6 +367,9 @@ as_root "${mksquashfs[@]}" "$ROOT" "$ISO/arch/aarch64/airootfs.sfs" -noappend -c
 # Each laptop's ADSP firmware, which the boot image copies before it looks for the stick (USB-C on X1 laptops).
 "$here/tools/model-firmware.sh" early "$ROOT" /etc/bootaarch-live-dtbs.list "$ISO/arch/aarch64/qcom-firmware"
 cp "$BUILD/BOOTAA64.EFI" "$ISO/EFI/BOOT/BOOTAA64.EFI"
+# The compliance record also goes at the ISO's root, so tools/compliance-check.sh can read it straight out of the
+# finished image and tie the record to the artifact (a detached build/compliance directory alone cannot pass).
+cp -a "$BUILD/compliance" "$ISO/bootaarch-compliance"
 # The EFI partition: just big enough for the boot image, plus room for FAT's own tables.
 efi_kib=$(( $(stat -c %s "$BUILD/BOOTAA64.EFI") / 1024 + 8192 ))
 mkfs.fat -F 32 -n BOOTAA_EFI -C "$BUILD/efiboot.img" "$efi_kib" >/dev/null
