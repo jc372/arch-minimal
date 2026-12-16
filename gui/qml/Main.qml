@@ -25,7 +25,7 @@ ApplicationWindow {
         readonly property color line: "#2a303b"
         readonly property color text: "#e7e9ee"
         readonly property color dim: "#9aa3b2"
-        readonly property color accent: "#1793d1"      // Arch Linux blue
+        readonly property color accent: "#b5592a"      // copper: white text on it 4.7:1, on the background 4:1
         readonly property color good: "#4cc38a"
         readonly property color warn: "#e0b341"
         readonly property color bad: "#ef5b5b"
