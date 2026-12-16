@@ -3,9 +3,17 @@
 # containers: packages go into a folder through pacstrap's unshare mode, and the disk image is put together from
 # plain files.
 #
-#   bash build-image.sh [stable|rc]            writes build/bootaarch-<date>.iso
+#   bash build-image.sh [stable|rc]            writes build/bootaarch-<date>.iso (private build, NOT cleared for
+#                                              redistribution: firmware approval is only warned about)
 #   bash build-image.sh [stable|rc] --repack   the same, reusing build/root: this repo's files, Jigs and the
 #                                              boot image are put in again, and missing packages added
+#   bash build-image.sh [stable|rc] --release  a public release: fails unless every staged OEM firmware package is
+#                                              approved in compliance/approved-firmware.tsv, every copyleft package
+#                                              has a reachable corresponding-source entry, and the ISO passes
+#                                              tools/compliance-check.sh. Assembles build/compliance/ (manifest,
+#                                              licenses, source inventory, third-party notices) and ships it in the
+#                                              ISO under /usr/share/bootaarch/compliance; a dated copy stays beside
+#                                              the ISO for upload with the release.
 #
 # One ISO for both uses, as Arch's own: a virtual machine starts it from its CD drive (Virtual Machine Manager's
 # "Local install media"), and written to a USB stick with any image writer (dd, GNOME Disks, balenaEtcher) it starts
@@ -26,13 +34,16 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-CHANNEL=stable REPACK=no
+CHANNEL=stable REPACK=no RELEASE=no
 for argument in "$@"; do
   case $argument in
     --repack) REPACK=yes ;;
+    --release) RELEASE=yes ;;
     *) CHANNEL=$argument ;;
   esac
 done
+# tools/model-firmware.sh reads this: a public release may only stage approved OEM firmware packages.
+[[ $RELEASE == yes ]] && export BOOTAARCH_RELEASE=1
 BUILD=$here/build
 ROOT=$BUILD/root
 IMAGE=$BUILD/bootaarch-$(date +%Y%m%d).iso
@@ -62,6 +73,65 @@ live_has() {
   local missing
   missing=$(pacman --dbpath "$ROOT/var/lib/pacman" -T "$@") ||
     die "the live system lacks $(echo $missing): pacstrap failed above"
+}
+
+# Redistribution compliance material for this image, assembled from the finished live system (see
+# tools/compliance-check.sh for what is checked and docs/compliance.md for the process).
+assemble_compliance() {
+  local dir=$BUILD/compliance
+  rm -rf "$dir"
+  mkdir -p "$dir/licenses"
+  # Installed packages and their declared licenses, read from the image's own pacman database.
+  pacman --dbpath "$ROOT/var/lib/pacman" -Q >"$dir/package-manifest.txt"
+  pacman --dbpath "$ROOT/var/lib/pacman" -Qi | awk -v OFS='\t' '
+    function flush() { if (name != "") print name, ver, lic; name = ""; ver = ""; lic = "" }
+    /^Name *:/     { name = $0; sub(/^Name *: */, "", name) }
+    /^Version *:/  { ver = $0;  sub(/^Version *: */, "", ver) }
+    /^Licen[cs]es? *:/ { lic = $0; sub(/^Licen[cs]es? *: */, "", lic) }
+    /^$/           { flush() }
+    END            { flush() }' >"$dir/licenses/packages.tsv"
+  [[ -d $ROOT/usr/share/licenses ]] && {
+    mkdir -p "$dir/licenses/system"
+    cp -a "$ROOT/usr/share/licenses/." "$dir/licenses/system/"
+  }
+  [[ -d $ROOT/usr/share/bootaarch/firmware-licenses ]] && {
+    mkdir -p "$dir/licenses/firmware"
+    cp -a "$ROOT/usr/share/bootaarch/firmware-licenses/." "$dir/licenses/firmware/"
+  }
+  cp "$ROOT/usr/share/bootaarch/firmware-inventory.tsv" "$dir/firmware-inventory.tsv"
+  cp "$here/compliance/approved-firmware.tsv" "$dir/approved-firmware.tsv"
+  # Corresponding-source locations for every package whose declared license is copyleft. A package with no entry
+  # (or a PENDING entry) stays visible as PENDING so the release gate names it.
+  awk -F'\t' -v OFS='\t' '
+    BEGIN { cp = "(^|[,[:space:]])(A?GPL|LGPL|MPL|CDDL|EPL|EUPL|OSL)"; print "# pkgname\tpkgver\tlicense\tsource_url\tmatched" }
+    NR == FNR {
+      if ($0 ~ /^#/ || NF < 3) next
+      if ($2 == "*") star[$1] = $3; else src[$1 SUBSEP $2] = $3
+      next
+    }
+    {
+      name = $1; ver = $2; lic = $3
+      if (lic ~ cp) {
+        if ((name SUBSEP ver) in src)   { print name, ver, lic, src[name SUBSEP ver], "matched=yes" }
+        else if (name in star)          { print name, ver, lic, star[name], "matched=yes" }
+        else                            { print name, ver, lic, "PENDING", "matched=no" }
+      }
+    }' "$here/compliance/source-inventory.tsv" "$dir/licenses/packages.tsv" >"$dir/SOURCE_INVENTORY.tsv"
+  # The notices document shipped in the image: the repo's policy text plus this build's package and firmware lists.
+  {
+    cat "$here/THIRD_PARTY_NOTICES.md"
+    printf '\n## Installed packages and their declared licenses\n\n'
+    awk -F'\t' '{ printf "- %s %s — %s\n", $1, $2, ($3 == "" ? "(no license field)" : $3) }' \
+      "$dir/licenses/packages.tsv"
+    printf '\n## Bundled OEM firmware packages\n\n'
+    awk -F'\t' 'NR > 1 { printf "- %s %s (sha256 %s; license %s; source %s)\n", $1, $2, $3, $5, $4 }' \
+      "$dir/firmware-inventory.tsv"
+  } >"$dir/THIRD_PARTY_NOTICES.txt"
+  # Ship the same material inside the live system, so it travels with the ISO.
+  as_root rm -rf "$ROOT/usr/share/bootaarch/compliance"
+  as_root mkdir -p "$ROOT/usr/share/bootaarch/compliance"
+  as_root cp -a "$dir/." "$ROOT/usr/share/bootaarch/compliance/"
+  say "  $(wc -l <"$dir/package-manifest.txt") packages, $(find "$dir/licenses" -type f | wc -l) license files, $(wc -l <"$dir/SOURCE_INVENTORY.tsv") copyleft source entries"
 }
 
 [[ $(uname -m) == aarch64 ]] || die "build on an aarch64 machine"
@@ -185,6 +255,9 @@ live_has "$(pacman -Qp "$installer_pkg" | tr ' ' =)" qt6-declarative inter-font
 # The Jigs package the installer adds to the new system (tools/build-jigs.sh made it).
 "$here/tools/build-jigs.sh" >/dev/null 2>"$here/build/jigs-build.log"
 as_root install -Dm644 -t "$ROOT/root/bootaarch/packages" "$here"/build/packages/jigs-*.pkg.tar.zst
+
+step "Redistribution compliance"
+assemble_compliance
 
 step "Boot image"
 # The device trees the boot image carries: Omarchy's live list (omarchy-iso builder/qualcomm/live-uki.sh). systemd-stub
@@ -311,3 +384,15 @@ xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames -joliet -joliet-long -r
 rm -rf "$ISO" "$BUILD/efiboot.img"
 (cd "$BUILD" && sha256sum "$(basename "$IMAGE")" >"$(basename "$IMAGE").sha256")
 say "  $(du -h --apparent-size "$IMAGE" | cut -f1), label $LABEL, sha256 in $(basename "$IMAGE").sha256"
+
+step "Compliance gate"
+# The material assembled above is inside the ISO; now gate the finished image. A dated copy stays beside the ISO
+# for upload with the release.
+gate_args=(check "$BUILD/compliance" "$IMAGE")
+[[ $RELEASE == yes ]] && gate_args+=(--release)
+if ! "$here/tools/compliance-check.sh" "${gate_args[@]}"; then
+  if [[ $RELEASE == yes ]]; then die "compliance check failed; release blocked"; fi
+  die "compliance check failed; this image must not be published"
+fi
+rm -rf "$BUILD/compliance-$(date +%Y%m%d)"
+cp -a "$BUILD/compliance" "$BUILD/compliance-$(date +%Y%m%d)"
