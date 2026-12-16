@@ -65,7 +65,7 @@ egress charges. A handful of 4 GB ISOs retained costs cents per month.
 ## Omarchy mirror (open packages only)
 
 `tools/mirror-omarchy.sh` publishes the openly licensed `[omarchy]` packages bootaarch needs to
-`$R2_REMOTE/$MIRROR_PREFIX/<channel>/aarch64` (default `r2:thinhammer-downloads/mirror/omarchy/`):
+`$R2_REMOTE/$MIRROR_PREFIX/<channel>/aarch64` (default `r2:thinhammer-mirror/omarchy/`, served as `https://mirror.thinhammer.com/omarchy/`):
 
 - packages and their `.sig` files, byte-identical to upstream, verified against Omarchy's keyring (`gpgv`) and the
   db's sha256/size
@@ -76,7 +76,7 @@ egress charges. A handful of 4 GB ISOs retained costs cents per month.
 
 Default set: `linux-omarchy`, `linux-omarchy-dtbs`, `systemd-stub-omarchy`, `omarchy-keyring` (~198 MB). Packages
 whose `.PKGINFO` declares `LicenseRef-*` (all `*-firmware` packages) are refused. The first run is live at
-https://downloads.thinhammer.com/mirror/omarchy/stable/aarch64/ (recipes commit 11bcb2b5). Before offering the
+r2:thinhammer-mirror/omarchy/stable/aarch64/ (also copied under downloads.thinhammer.com/mirror/omarchy/; recipes commit 11bcb2b5). Before offering the
 kernel binaries as a complete GPL distribution, publish their source archives next to them and update `SOURCES.txt`.
 
 Wiring the ISO to prefer the mirror (second fallback Server still Omarchy) comes after a pacman test against this

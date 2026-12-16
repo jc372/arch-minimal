@@ -1,8 +1,8 @@
 #!/bin/bash
 # Mirror the open-licensed Omarchy packages bootaarch needs to object storage (Cloudflare R2 via rclone).
 #
-#   tools/mirror-omarchy.sh [--channel stable|rc] [--dest r2:thinhammer-downloads]
-#                           [--prefix mirror/omarchy] [--packages "pkg ..."] [--dry-run]
+#   tools/mirror-omarchy.sh [--channel stable|rc] [--dest r2:thinhammer-mirror]
+#                           [--prefix omarchy] [--packages "pkg ..."] [--dry-run]
 #
 # Only packages whose declared license is not a LicenseRef (proprietary/third-party terms) are mirrored; anything
 # else is refused. The default set is what the live ISO takes from Omarchy and is openly licensed:
@@ -26,8 +26,8 @@ die() { printf 'mirror-omarchy.sh: %s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
 
 CHANNEL=stable ARCH=aarch64 UPSTREAM=https://pkgs.omarchy.org
-DEST=${R2_REMOTE:-r2:thinhammer-downloads}
-PREFIX=${MIRROR_PREFIX:-mirror/omarchy}
+DEST=${R2_REMOTE:-r2:thinhammer-mirror}
+PREFIX=${MIRROR_PREFIX:-omarchy}
 DRY=no
 PACKAGES=(linux-omarchy linux-omarchy-dtbs systemd-stub-omarchy omarchy-keyring)
 RECIPES_REPO=https://github.com/omacom/omarchy-pkgs
@@ -153,7 +153,7 @@ omarchy-keyring). omarchy.db is rebuilt for this subset and is unsigned: use Sig
 
 pacman:
   [omarchy]
-  Server = https://downloads.thinhammer.com/$PREFIX/$CHANNEL/\$arch
+  Server = https://mirror.thinhammer.com/$PREFIX/$CHANNEL/\$arch
 
 This is an independent mirror, not affiliated with or endorsed by Omarchy. Per-laptop OEM firmware packages are
 deliberately not mirrored.
