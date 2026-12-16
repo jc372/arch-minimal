@@ -17,8 +17,19 @@
 #                                               only on the laptop whose device tree names <folder>
 #                                               (files/live/bootaarch-model-files).
 #         /usr/lib/bootaarch/model-firmware.txt   which packages and versions, for the record
+#         /usr/share/bootaarch/firmware-inventory.tsv
+#                                               pkgname, pkgver, package sha256, source URL and license of every
+#                                               staged firmware package (build-image.sh ships it in the ISO)
+#         /usr/share/bootaarch/firmware-licenses/<pkgname>/
+#                                               every license and notice document from each firmware package
 #       Nothing goes into /usr/lib/firmware itself, so the installer still sees which firmware the installed system
 #       needs, and installs those packages from [omarchy] (install.sh, step 4).
+#
+#       Redistribution gate: OEM firmware is redistributed only when its package (exact sha256) is listed as
+#       approved in compliance/approved-firmware.tsv. With BOOTAARCH_RELEASE=1 (build-image.sh --release) an
+#       unapproved package stops the build; otherwise the build warns that it is not cleared for redistribution.
+#       BOOTAARCH_PRINT_APPROVAL_ROWS=1 prints ready-to-review rows for compliance/approved-firmware.tsv (they are
+#       NOT approvals: change the last field to 'approved' only after checking the package's redistribution terms).
 #
 #   tools/model-firmware.sh early ROOT DTBS_LIST DEST
 #       The ADSP firmware each laptop's device tree needs before USB-C works, as plain files with SHA256SUMS in
@@ -31,6 +42,20 @@ as_root() { unshare --map-auto --map-root-user "$@"; }
 # A firmware folder's name as a package "provides" it: qcom-firmware-<folder>, without qcom/, / as -, lower case.
 # install.sh and files/live/bootaarch-model-files use the same rule.
 folder_key() { local k=${1#qcom/}; k=${k//\//-}; printf '%s' "${k,,}"; }
+
+# A file that carries license or notice text: anything under usr/share/licenses, or a licence-like name in usr/share/doc.
+license_path() {
+  local p=$1 b=${1##*/}; b=${b,,}
+  [[ $p == usr/share/licenses/* && $p != */ ]] && return 0
+  [[ $p == usr/share/doc/* ]] || return 1
+  case $b in
+    license|license.*|copying|copying.*|notice|notice.*|copyright|copyright.*|authors|patents|gpl|gpl.*|lgpl*)
+      return 0 ;;
+  esac
+  return 1
+}
+
+approved_file=${BOOTAARCH_APPROVED_FIRMWARE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/compliance/approved-firmware.tsv}
 
 stage() {
   local root=$1 conf=$2 cache=$3 db=$1/var/lib/pacman
@@ -49,18 +74,32 @@ stage() {
   done
   mapfile -t files < <(pacman --config "$conf" --dbpath "$db" -Sp --print-format '%f' "${packages[@]}")
 
-  local out=$root/usr/lib/bootaarch
-  as_root rm -rf "$out/firmware" "$out/model-files" "$out/model-firmware.txt"
+  local out=$root/usr/lib/bootaarch share=$root/usr/share/bootaarch
+  as_root rm -rf "$out/firmware" "$out/model-files" "$out/model-firmware.txt" \
+    "$share/firmware-licenses" "$share/firmware-inventory.tsv"
   local tmp; tmp=$(mktemp -d); trap 'as_root rm -rf "$tmp"' RETURN
-  local file name version provides f rel key own=0 shared=0
+  local file name version sha url license provides f rel key own=0 shared=0 index=0 lic
   : >"$tmp/list"
+  printf 'pkgname\tpkgver\tpkgsha256\tsource_url\tlicense\n' >"$tmp/inventory"
   for file in "${files[@]}"; do
     [[ -s $cache/$file ]] || die "$file wasn't downloaded"
     name=$(bsdtar -xOf "$cache/$file" .PKGINFO | sed -n 's/^pkgname = //p')
     version=$(bsdtar -xOf "$cache/$file" .PKGINFO | sed -n 's/^pkgver = //p')
+    sha=$(sha256sum "$cache/$file" | cut -d' ' -f1)
+    url=$(bsdtar -xOf "$cache/$file" .PKGINFO | sed -n 's/^url = //p')
+    license=$(bsdtar -xOf "$cache/$file" .PKGINFO | sed -n 's/^license = //p' | paste -sd ',' -)
     provides=$(bsdtar -xOf "$cache/$file" .PKGINFO | sed -n 's/^provides = qcom-firmware-\([^=]*\).*/\1/p')
     printf '%s %s\n' "$name" "$version" >>"$tmp/list"
+    printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$version" "$sha" "${url:-UNKNOWN}" "${license:-UNKNOWN}" \
+      >>"$tmp/inventory"
+    index=$((index + 1))
+    lic=$tmp/licenses-$index
+    : >"$lic"
     while IFS= read -r f; do
+      if license_path "$f"; then
+        printf '%s\t%s\n' "$f" "firmware-licenses/$name/${f#usr/}" >>"$lic"
+        continue
+      fi
       [[ $f == usr/lib/firmware/* && $f != */ ]] || continue
       rel=${f#usr/lib/firmware/}
       key=$(folder_key "${rel%/*}")
@@ -72,14 +111,41 @@ stage() {
         shared=$((shared + 1))
       fi
     done < <(bsdtar -tf "$cache/$file")
-    printf '%s\n' "$cache/$file" >>"$tmp/packages"
+    printf '%s\t%s\n' "$cache/$file" "$lic" >>"$tmp/packages"
   done
+
+  # Redistribution gate: only explicitly approved package versions may go into a public release.
+  if [[ ${BOOTAARCH_PRINT_APPROVAL_ROWS:-0} == 1 ]]; then
+    printf "# Review each package's redistribution terms, then change PENDING-REVIEW to approved.\n" >&2
+    awk -F'\t' 'NR>1 { print $3 "\t" $1 "\t" $2 "\tPENDING-REVIEW" }' "$tmp/inventory"
+  fi
+  if [[ ${BOOTAARCH_RELEASE:-0} == 1 ]]; then
+    local unapproved=() row_name row_ver row_sha
+    while IFS=$'\t' read -r row_name row_ver row_sha _ _; do
+      [[ -n $row_sha ]] || continue
+      if [[ ! -f $approved_file ]] ||
+         ! awk -F'\t' -v b="$row_sha" '!/^#/ && $1==b && $4=="approved" {ok=1} END{exit !ok}' "$approved_file"; then
+        unapproved+=("$row_name $row_ver $row_sha")
+      fi
+    done < <(tail -n +2 "$tmp/inventory")
+    if (( ${#unapproved[@]} )); then
+      printf 'model-firmware.sh: not approved for public redistribution (compliance/approved-firmware.tsv):\n' >&2
+      printf '  %s\n' "${unapproved[@]}" >&2
+      die "verify each package's redistribution rights and approve it before a public release"
+    fi
+  else
+    printf '  WARNING: NOT CLEARED FOR PUBLIC REDISTRIBUTION: private build, firmware packages not checked against\n' >&2
+    printf '  compliance/approved-firmware.tsv (use --release only after the inventory is approved)\n' >&2
+  fi
+
   # Unpacked as root in the image (root-owned files), each file to its place.
-  as_root bash -s "$tmp" "$out" <<'EOF'
+  as_root bash -s "$tmp" "$out" "$share" <<'EOF'
 set -eu
-tmp=$1 out=$2
-while IFS= read -r package; do
-  mkdir -p "$tmp/x"; bsdtar -xf "$package" -C "$tmp/x" usr/lib/firmware 2>/dev/null || true
+tmp=$1 out=$2 share=$3
+while IFS="$(printf '\t')" read -r package lic; do
+  mkdir -p "$tmp/x"
+  bsdtar -xf "$package" -C "$tmp/x" usr/lib/firmware 2>/dev/null || true
+  bsdtar -xf "$package" -C "$tmp/x" usr/share 2>/dev/null || true
   for list in own shared; do
     [ -s "$tmp/$list" ] || continue
     while IFS="$(printf '\t')" read -r from to; do
@@ -87,12 +153,20 @@ while IFS= read -r package; do
       install -Dm0644 "$tmp/x/$from" "$out/$to"
     done <"$tmp/$list"
   done
+  if [ -s "$lic" ]; then
+    while IFS="$(printf '\t')" read -r from to; do
+      [ -e "$tmp/x/$from" ] || continue
+      install -Dm0644 "$tmp/x/$from" "$share/$to"
+    done <"$lic"
+  fi
   rm -rf "$tmp/x"
 done <"$tmp/packages"
 install -Dm0644 "$tmp/list" "$out/model-firmware.txt"
+install -Dm0644 "$tmp/inventory" "$share/firmware-inventory.tsv"
 EOF
   printf '  %d laptop firmware packages: %d files in their own folders, %d placed per laptop at boot, %s\n' \
     "${#files[@]}" "$own" "$shared" "$(du -sh "$out/firmware" | cut -f1)"
+  printf '  inventory and license texts: %s, %s\n' "$share/firmware-inventory.tsv" "$share/firmware-licenses"
 }
 
 early() {
