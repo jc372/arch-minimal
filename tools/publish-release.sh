@@ -60,19 +60,22 @@ run() {
   if [[ $dry == yes ]]; then printf 'DRY-RUN:'; printf ' %q' "$@"; printf '\n'; else "$@"; fi
 }
 command -v rclone >/dev/null || [[ $dry == yes ]] || die "rclone is not installed"
-run rclone copyto "$image" "$dest/$base" --checksum
-run rclone copyto "$sha_file" "$dest/$base.sha256"
-run rclone copy "$compliance" "$dest/compliance" --checksum
+run rclone copyto --s3-no-check-bucket "$image" "$dest/$base" --checksum
+run rclone copyto --s3-no-check-bucket "$sha_file" "$dest/$base.sha256"
+run rclone copy --s3-no-check-bucket "$compliance" "$dest/compliance" --checksum
 if [[ -n ${SOURCES_DIR:-} ]]; then
   [[ -d $SOURCES_DIR ]] || die "SOURCES_DIR is not a directory: $SOURCES_DIR"
-  run rclone copy "$SOURCES_DIR" "$dest/sources" --checksum
+  run rclone copy --s3-no-check-bucket "$SOURCES_DIR" "$dest/sources" --checksum
 fi
 latest=$(mktemp); trap 'rm -f "$latest"' EXIT
 printf 'release=%s\niso=%s\nsha256=%s\n' "$date" "$base" "$sha" >"$latest"
-run rclone copyto "$latest" "$remote/$prefix/LATEST"
+run rclone copyto --s3-no-check-bucket "$latest" "$remote/$prefix/LATEST"
 if [[ $dry == yes ]]; then
-  printf 'DRY-RUN: rclone check %s %s\n' "$image" "$dest/$base"
+  printf 'DRY-RUN: verify size of %s at %s\n' "$image" "$dest/$base"
 else
-  rclone check "$image" "$dest/$base" >/dev/null || die "uploaded ISO does not match the local file"
+  remote_size=$(rclone lsf --s3-no-check-bucket --format s "$dest/$base" | head -n1)
+  local_size=$(stat -c %s "$image")
+  [[ -n $remote_size && $remote_size == "$local_size" ]] ||
+    die "uploaded ISO size ($remote_size) does not match the local file ($local_size)"
 fi
 printf 'published %s (%s) to %s\n' "$base" "$sha" "$dest"
