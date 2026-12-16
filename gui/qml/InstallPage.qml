@@ -5,7 +5,7 @@ import QtQuick.Layouts
 
 Step {
     id: installPage
-    title: backend.state === "done" ? "Arch Linux is installed"
+    title: backend.state === "done" ? "bootaarch is installed"
          : backend.state === "failed" ? "The install stopped" : "Installing"
     subtitle: backend.state === "done" ? "Take out the USB stick (or the ISO, in a virtual machine), then restart. Pick \"Limine\" in the firmware's boot menu if it doesn't start by itself."
             : backend.state === "failed" ? backend.failure

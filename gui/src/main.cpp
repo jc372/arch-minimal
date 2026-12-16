@@ -35,7 +35,7 @@ int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     QQuickStyle::setStyle("Material");
     app.setApplicationName("bootaarch-installer");
-    app.setApplicationDisplayName("Install Arch Linux");
+    app.setApplicationDisplayName("Install bootaarch");
     app.setApplicationVersion(QStringLiteral(INSTALLER_BUILT));
     if (QFontDatabase::families().contains("Inter")) app.setFont(QFont("Inter", app.font().pointSize()));
 

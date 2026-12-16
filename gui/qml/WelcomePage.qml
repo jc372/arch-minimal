@@ -5,8 +5,8 @@ import QtQuick.Layouts
 // Full disclosure, before anything else: what gets installed, where each part comes from, and what changes on this
 // computer. Keep it in step with install.sh (PACKAGES, DESKTOP, pacman.conf, steps 7, 8 and 11).
 Step {
-    title: "Install Arch Linux"
-    subtitle: "Arch Linux ARM with a lean KDE Plasma desktop, set up for Snapdragon laptops. Here is everything it does."
+    title: "Install bootaarch"
+    subtitle: "A system based on Arch Linux ARM, with a lean KDE Plasma desktop, set up for Snapdragon laptops. Here is everything it does."
     nextText: "Start"
 
     Flickable {
@@ -36,7 +36,7 @@ Step {
                     {heading: "What changes on this computer", lines: [
                         "Two new partitions in unallocated space: a 2 GiB EFI partition and the system. Existing partitions, Windows' included, are never changed, moved or formatted; on a completely blank disk, a partition table first.",
                         "Only if you choose it, and type DELETE: replacing a previous install made by this installer, installing over one Linux partition (another distribution's, such as Ubuntu's), or erasing a whole disk, Windows included. A disk holding a laptop's firmware partitions is never erased.",
-                        "A firmware boot entry named \"Limine\", the boot menu that starts Arch, placed last, so whatever starts first today still does.",
+                        "A firmware boot entry named \"Limine\", the boot menu that starts bootaarch, placed last, so whatever starts first today still does.",
                         "One firmware setting (LoaderFeatures), so the boot image never writes to Windows' EFI partition.",
                         "Nothing else. The full log of every command goes into the new system, at /var/log/bootaarch-install.log."]}
                 ]

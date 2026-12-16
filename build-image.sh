@@ -37,7 +37,7 @@ BUILD=$here/build
 ROOT=$BUILD/root
 IMAGE=$BUILD/bootaarch-$(date +%Y%m%d).iso
 # The ISO's volume label, which the boot options name so the live system finds its own ISO: unique per build day.
-LABEL=ARCHMIN_$(date +%Y%m%d)
+LABEL=BOOTAARCH_$(date +%Y%m%d)
 
 # The live system: enough to connect, partition, encrypt and pacstrap, nothing more.
 PACKAGES=(
@@ -54,6 +54,13 @@ step() { printf '\n\033[1m━━ %s\033[0m\n' "$*"; }
 die()  { printf 'build-image.sh: %s\n' "$*" >&2; exit 1; }
 # Runs a command as root inside a user namespace: files it makes belong to root in the image.
 as_root() { unshare --map-auto --map-root-user "$@"; }
+# pacstrap -N exits 0 even when pacman fails (arch-install-scripts 31: the failure ends a process inside unshare and
+# pacstrap's own last command is an rm), which once left the graphical installer out of an ISO. So check the result.
+live_has() {
+  local missing
+  missing=$(pacman --dbpath "$ROOT/var/lib/pacman" -T "$@") ||
+    die "the live system lacks $(echo $missing): pacstrap failed above"
+}
 
 [[ $(uname -m) == aarch64 ]] || die "build on an aarch64 machine"
 for tool in pacstrap arch-chroot ukify mkfs.fat mcopy xorriso unshare; do
@@ -79,6 +86,7 @@ grep -E '^\[|^Server|^Include' "$BUILD/pacman.conf" | sed 's/^/  /'
 if [[ $REPACK == yes && -d $ROOT/usr ]]; then
   step "Reuse the live system in $ROOT, adding any package it lacks"
   pacstrap -N -C "$BUILD/pacman.conf" "$ROOT" --needed "${PACKAGES[@]}"
+  live_has "${PACKAGES[@]}"
 else
   step "Install the live system into $ROOT"
   if [[ -d $ROOT ]]; then
@@ -86,6 +94,7 @@ else
   fi
   mkdir -p "$ROOT"
   pacstrap -N -C "$BUILD/pacman.conf" -K "$ROOT" "${PACKAGES[@]}"
+  live_has "${PACKAGES[@]}"
 fi
 
 step "Every Snapdragon laptop's own firmware"
@@ -93,7 +102,7 @@ step "Every Snapdragon laptop's own firmware"
 # (tools/model-firmware.sh says how each laptop gets only its own files).
 "$here/tools/model-firmware.sh" stage "$ROOT" "$BUILD/pacman.conf" "$here/build/model-firmware-cache"
 as_root install -Dm0755 -t "$ROOT/usr/lib/bootaarch" "$here/files/live/bootaarch-model-files" \
-  "$here/files/live/bootaarch-wifi-board"
+  "$here/files/live/bootaarch-wifi-board" "$here/files/live/bootaarch-set-clock"
 as_root install -Dm0644 -t "$ROOT/usr/lib/systemd/system" "$here/files/live/bootaarch-model-files.service" \
   "$here/files/live/bootaarch-wifi-board@.service"
 as_root install -Dm0644 -t "$ROOT/usr/lib/udev/rules.d" "$here/files/live/90-bootaarch-wifi-board.rules"
@@ -117,6 +126,21 @@ done
 passwd_file=$root/etc/shadow
 sed -i 's/^root:[^:]*:/root::/' "$passwd_file"
 ln -sf /usr/lib/systemd/system/NetworkManager.service "$root/etc/systemd/system/multi-user.target.wants/NetworkManager.service"
+# The clock: the hardware clock reads 1970 here, so systemd starts from /usr/lib/clock-epoch's date (this build's, not
+# systemd's own older one) and systemd-timesyncd sets it once the network is up (bootaarch-set-clock helps it along).
+touch "$root/usr/lib/clock-epoch"
+# DNS through systemd-resolved: the network's own servers, and only when it gives none, resolved's built-in fallbacks
+# (Quad9, Cloudflare 1.1.1.1, Google). Arch's rule links /etc/resolv.conf to resolved's only where no file is; this
+# copy of it (L+!) replaces the file at each boot of the live system, so NetworkManager hands its DNS to resolved.
+mkdir -p "$root/etc/systemd/system/sysinit.target.wants" "$root/etc/tmpfiles.d"
+for unit in systemd-timesyncd systemd-resolved; do
+  ln -sf "/usr/lib/systemd/system/$unit.service" "$root/etc/systemd/system/sysinit.target.wants/$unit.service"
+done
+ln -sf /usr/lib/systemd/system/systemd-timesyncd.service "$root/etc/systemd/system/dbus-org.freedesktop.timesync1.service"
+ln -sf /usr/lib/systemd/system/systemd-resolved.service "$root/etc/systemd/system/dbus-org.freedesktop.resolve1.service"
+sed 's|^L! /etc/resolv.conf |L+! /etc/resolv.conf |' "$root/usr/lib/tmpfiles.d/systemd-resolve.conf" \
+  >"$root/etc/tmpfiles.d/systemd-resolve.conf"
+grep -q '^L+! /etc/resolv.conf ' "$root/etc/tmpfiles.d/systemd-resolve.conf"
 cat >"$root/root/.bash_profile" <<'PROFILE'
 # On the screen (tty1) the graphical installer starts by itself. Leaving it for the text installer (exit status 3),
 # or a screen it can't draw on, lands here with the text below. The serial console always gets the text.
@@ -150,7 +174,10 @@ tar -C "$here" --exclude=./build --exclude=./.git --exclude=./gui/packaging/src 
 # The graphical installer, a window in front of install.sh (gui/), into the live system itself.
 "$here/tools/build-installer-gui.sh" >/dev/null 2>"$here/build/installer-gui-build.log"
 # Not --needed: a rebuilt package must replace the one a reused live system already has.
-pacstrap -N -C "$BUILD/pacman.conf" -U "$ROOT" "$here"/build/packages/bootaarch-installer-*.pkg.tar.zst
+installer_pkg=$(echo "$here"/build/packages/bootaarch-installer-*.pkg.tar.zst)
+pacstrap -N -C "$BUILD/pacman.conf" -U "$ROOT" "$installer_pkg"
+# The very build just made, with its dependencies (the live system is reused, so an older one could be there).
+live_has "$(pacman -Qp "$installer_pkg" | tr ' ' =)" qt6-declarative inter-font
 # The Jigs package the installer adds to the new system (tools/build-jigs.sh made it).
 "$here/tools/build-jigs.sh" >/dev/null 2>"$here/build/jigs-build.log"
 as_root install -Dm644 -t "$ROOT/root/bootaarch/packages" "$here"/build/packages/jigs-*.pkg.tar.zst
@@ -265,7 +292,7 @@ as_root "${mksquashfs[@]}" "$ROOT" "$ISO/arch/aarch64/airootfs.sfs" -noappend -c
 cp "$BUILD/BOOTAA64.EFI" "$ISO/EFI/BOOT/BOOTAA64.EFI"
 # The EFI partition: just big enough for the boot image, plus room for FAT's own tables.
 efi_kib=$(( $(stat -c %s "$BUILD/BOOTAA64.EFI") / 1024 + 8192 ))
-mkfs.fat -F 32 -n ARCHMIN_EFI -C "$BUILD/efiboot.img" "$efi_kib" >/dev/null
+mkfs.fat -F 32 -n BOOTAA_EFI -C "$BUILD/efiboot.img" "$efi_kib" >/dev/null
 mmd -i "$BUILD/efiboot.img" ::/EFI ::/EFI/BOOT
 mcopy -i "$BUILD/efiboot.img" "$BUILD/BOOTAA64.EFI" ::/EFI/BOOT/BOOTAA64.EFI
 rm -f "$IMAGE"

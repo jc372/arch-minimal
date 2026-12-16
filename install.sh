@@ -442,6 +442,11 @@ say "  aarch64: yes"
 say "  UEFI: yes"
 # Right after the stick starts, the network may still be coming up: wait up to 30 seconds for it.
 online() { curl -fsS -o /dev/null --max-time 10 https://pkgs.omarchy.org/ 2>/dev/null; }
+# The live system's clock starts a month or more behind, which makes the server's certificate look not yet valid:
+# set it first (files/live/bootaarch-set-clock).
+if [[ -x /usr/lib/bootaarch/bootaarch-set-clock && $DRY_RUN != 1 ]]; then
+  /usr/lib/bootaarch/bootaarch-set-clock 2>&1 | sed "s/^/  /" || true
+fi
 if ! online; then
   printf '  Waiting for the network'
   for _ in {1..10}; do sleep 3; printf '.'; online && break; done
@@ -814,7 +819,7 @@ fi
 say "  Added in $(case $MODE in pick) echo "the space ${DELETED_PARTITIONS[*]} used, with the unallocated space next to them" ;; *) echo "its unallocated space" ;; esac):"
 say "    ARCH_EFI   $(( EFI_SECTORS * SECTOR / 1024**3 )) GiB  new EFI partition (FAT32): Limine and the boot images. Windows' EFI partition is not touched."
 say "    ARCH_ROOT  $(( ROOT_SECTORS * SECTOR / 1024**3 )) GiB  $([[ $ENCRYPT == yes ]] && echo 'LUKS2 encrypted, then ')btrfs: subvolumes @ (/), @home, @log, @pkg"
-say "  The firmware gets a boot entry named \"Limine\" (the boot menu that starts Arch), added last: whatever starts first today still does,"
+say "  The firmware gets a boot entry named \"Limine\" (the boot menu that starts bootaarch), added last: whatever starts first today still does,"
 say "  and the setting LoaderFeatures, so the boot image never writes to Windows' EFI partition (step 11 explains)."
 if [[ -n ${ANSWER_CONFIRM:-} ]]; then
   answer=$ANSWER_CONFIRM
@@ -1044,11 +1049,11 @@ run install -Dm644 "$idle/install/sd-luks-idle-poweroff" "$TARGET/etc/initcpio/i
 run install -Dm644 "$idle/luks-idle-poweroff.timer" "$TARGET/etc/initcpio/luks-idle-poweroff/luks-idle-poweroff.timer"
 sed "s/@MAPPER@/$MAPPER/" "$idle/luks-idle-poweroff.service" | write "$TARGET/etc/initcpio/luks-idle-poweroff/luks-idle-poweroff.service"
 BOOT_ORDER_BEFORE=$(efibootmgr 2>/dev/null | sed -n 's/^BootOrder: *//p')
-# Limine's menu: "Arch" for the kernel's entry, not the kernel package's name (files/85-bootaarch-entry-names).
+# Limine's menu: "bootaarch" for the kernel's entry, not the kernel package's name (files/85-bootaarch-entry-names).
 run install -Dm755 "$here/files/85-bootaarch-entry-names" "$TARGET/etc/boot/hooks/post.d/85-bootaarch-entry-names"
 write "$TARGET/etc/limine-entry-tool.d/00-bootaarch.conf" <<EOF
 # Written by bootaarch's install.sh.
-TARGET_OS_NAME="Arch Linux"
+TARGET_OS_NAME="bootaarch"
 ESP_PATH="/boot"
 ENABLE_UKI=yes
 CUSTOM_UKI_NAME="arch"

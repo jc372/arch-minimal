@@ -11,7 +11,7 @@ ApplicationWindow {
     height: 800
     visible: true
     visibility: ["linuxfb", "eglfs"].includes(Qt.platform.pluginName) ? Window.FullScreen : Window.Windowed
-    title: "Install Arch Linux"
+    title: "Install bootaarch"
     color: theme.background
 
     Material.theme: Material.Dark
@@ -140,12 +140,12 @@ ApplicationWindow {
                 anchors.margins: 28
                 spacing: 6
                 Label {
-                    text: "Arch Linux"
+                    text: "bootaarch"
                     font.pointSize: theme.big * 0.8
                     font.weight: Font.DemiBold
                     color: theme.text
                 }
-                Label { text: "minimal · ARM"; color: theme.dim; Layout.bottomMargin: 28 }
+                Label { text: "based on Arch Linux ARM"; color: theme.dim; Layout.bottomMargin: 28 }
                 Repeater {
                     model: window.pages
                     delegate: RowLayout {

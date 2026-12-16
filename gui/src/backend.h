@@ -1,4 +1,5 @@
 #pragma once
+#include <QDateTime>
 #include <QObject>
 #include <QProcess>
 #include <QStringList>
@@ -12,6 +13,9 @@ class Backend : public QObject {
     Q_PROPERTY(QString online READ online NOTIFY onlineChanged)               // "checking", "yes", "no"
     Q_PROPERTY(QVariantList wifi READ wifi NOTIFY wifiChanged)
     Q_PROPERTY(QString wifiStatus READ wifiStatus NOTIFY wifiChanged)
+    Q_PROPERTY(QString wifiLink READ wifiLink NOTIFY wifiChanged)
+    Q_PROPERTY(QString wifiErrors READ wifiErrors NOTIFY wifiChanged)        // the last failed connect's messages and log            // the access point in use: band, signal, speed
+    Q_PROPERTY(QString onlineDetail READ onlineDetail NOTIFY onlineChanged)  // why the last check failed
     Q_PROPERTY(QVariantList disks READ disks NOTIFY disksChanged)
     Q_PROPERTY(bool disksLoading READ disksLoading NOTIFY disksChanged)
     Q_PROPERTY(QStringList timezones READ timezones CONSTANT)
@@ -33,6 +37,9 @@ public:
     QString online() const { return m_online; }
     QVariantList wifi() const { return m_wifi; }
     QString wifiStatus() const { return m_wifiStatus; }
+    QString wifiLink() const { return m_wifiLink; }
+    QString wifiErrors() const { return m_wifiErrors; }
+    QString onlineDetail() const { return m_onlineDetail; }
     QVariantList disks() const { return m_disks; }
     bool disksLoading() const { return m_disksLoading; }
     QStringList timezones() const;
@@ -50,7 +57,7 @@ public:
     bool idle() const { return m_idle; }
 
     Q_INVOKABLE void checkNetwork();
-    Q_INVOKABLE void scanWifi();
+    Q_INVOKABLE void scanWifi(bool rescan = true);
     Q_INVOKABLE void connectWifi(const QString &ssid, const QString &password);
     Q_INVOKABLE void loadDisks();
     Q_INVOKABLE void install(const QVariantMap &answers, const QString &passphrase, const QString &password);
@@ -70,6 +77,7 @@ signals:
     void idleChanged();
 
 private:
+    void showWifiLog(const QString &nmcli, const QDateTime &since);
     void readOutput();
     void handleLine(const QString &line);
     void finished(int code);
@@ -78,6 +86,10 @@ private:
     QString m_online = "checking";
     QVariantList m_wifi;
     QString m_wifiStatus;
+    QString m_wifiLink;
+    QString m_wifiErrors;
+    QString m_onlineDetail;
+    bool m_scanning = false;
     QVariantList m_disks;
     bool m_disksLoading = false;
     QString m_state = "idle";

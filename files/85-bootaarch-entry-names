@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# limine-entry-tool post-hook, written by bootaarch's install.sh: Limine's menu says "Arch" for the kernel's entry,
+# limine-entry-tool post-hook, written by bootaarch's install.sh: Limine's menu says "bootaarch" for the kernel's entry,
 # not the kernel package's name. The kernel is linux-omarchy, Omarchy's build of Linux for Snapdragon laptops (the
 # entry's "Kernel version" line still says so); the system is Arch Linux ARM. limine-entry-tool finds its entries by
 # their "comment: kernel-id=..." line, so the shown name can change (limine-entry-tool 1.27.0, CHANGELOG). It runs
@@ -16,7 +16,7 @@ awk '
   /^[ \t]*\/+/ { title = NR }
   match($0, /kernel-id=[^ ]+/) {
     id = substr($0, RSTART + 10, RLENGTH - 10)
-    name = id ~ /fallback$/ ? "Arch (fallback)" : "Arch"
+    name = id ~ /fallback$/ ? "bootaarch (fallback)" : "bootaarch"
     if (title) { match(line[title], /^[ \t]*\/+/); line[title] = substr(line[title], 1, RLENGTH) name }
   }
   END { for (i = 1; i <= NR; i++) print line[i] }

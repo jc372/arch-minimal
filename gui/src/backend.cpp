@@ -1,6 +1,8 @@
 #include "backend.h"
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -70,69 +72,172 @@ void Backend::checkNetwork() {
     m_online = "checking";
     emit onlineChanged();
     auto *p = new QProcess(this);
+    p->setProcessChannelMode(QProcess::MergedChannels);
     connect(p, &QProcess::finished, this, [this, p](int code) {
         m_online = code == 0 ? "yes" : "no";
+        // The script's own words: curl's error (such as "Could not resolve host"), and what the clock says.
+        m_onlineDetail = code == 0 ? QString() : QString::fromUtf8(p->readAll()).trimmed().replace('\n', "  ");
+        if (code != 0 && m_onlineDetail.isEmpty()) m_onlineDetail = "curl exit status " + QString::number(code);
         emit onlineChanged();
         p->deleteLater();
     });
-    // The same check install.sh makes: the package server answers.
-    p->start("curl", {"-fsS", "-o", "/dev/null", "--max-time", "8", "https://pkgs.omarchy.org/"});
+    // The same check install.sh makes: the package server answers, over HTTPS, after the clock is set (a clock behind
+    // makes its certificate look not yet valid; files/live/bootaarch-set-clock). Only curl's first line: the rest of
+    // its certificate error is advice to visit a web page.
+    const QString script = R"sh(clock=/usr/lib/bootaarch/bootaarch-set-clock
+[[ -x $clock ]] && "$clock" 2>/dev/null
+out=$(curl -fsS -o /dev/null --max-time 8 https://pkgs.omarchy.org/ 2>&1) && exit 0
+rc=$?
+echo "${out%%$'\n'*}"
+echo "(Clock: $(date -u '+%F %H:%M UTC').)"
+exit $rc)sh";
+    p->start("bash", {"-c", script});
 }
 
-void Backend::scanWifi() {
-    m_wifiStatus = "Looking for Wi-Fi networks…";
-    emit wifiChanged();
+// A frequency's band, as the page shows it.
+static QString bandName(int mhz) { return mhz < 3000 ? "2.4 GHz" : mhz < 5925 ? "5 GHz" : "6 GHz"; }
+
+// rescan: ask the adapter to look again (a few seconds); without, read what NetworkManager knows now, which the page
+// does every few seconds to keep the strengths and the connection's line current.
+void Backend::scanWifi(bool rescan) {
+    if (m_scanning) return;
+    m_scanning = true;
+    if (rescan) {
+        m_wifiStatus = "Looking for Wi-Fi networks…";
+        emit wifiChanged();
+    }
     auto *p = new QProcess(this);
-    connect(p, &QProcess::finished, this, [this, p](int code) {
+    connect(p, &QProcess::finished, this, [this, p, rescan](int code) {
+        m_scanning = false;
+        // One row a network, from its strongest access point (nmcli lists the strongest first), with the strongest
+        // signal in each band. A mesh or a modern router also offers the network at 6 GHz, where Snapdragon laptops'
+        // Wi-Fi (ath12k) picks a far, weak access point and keeps dropping to limited connectivity. So each network gets
+        // a band, and connectWifi locks its connection to it: 5 GHz when an access point there is good (50%) or as
+        // strong as at 2.4 GHz, otherwise 2.4 GHz.
         QVariantList list;
         QStringList seen;
+        QHash<QString, QVariantMap> bands;   // ssid -> {"2.4 GHz": best signal, "5 GHz": …, "6 GHz": …}
+        QString link;
         for (const QString &line : QString::fromUtf8(p->readAllStandardOutput()).split('\n', Qt::SkipEmptyParts)) {
             const QStringList f = splitTerse(line);
-            if (f.size() < 4 || f[0].isEmpty() || seen.contains(f[0])) continue;
+            if (f.size() < 6 || f[0].isEmpty()) continue;
+            const int mhz = f[4].section(' ', 0, 0).toInt(), signal = f[1].toInt();
+            if (mhz > 0) {
+                QVariantMap &b = bands[f[0]];
+                const QString name = bandName(mhz);
+                if (!b.contains(name) || b[name].toInt() < signal) b[name] = signal;
+            }
+            if (f[3] == "*") {
+                link = QString("Connected to %1 at %2 (%3 MHz): signal %4%, %5.")
+                           .arg(f[0], bandName(mhz)).arg(mhz).arg(signal).arg(f[5]);
+                // The access point in use marks its network's row, whichever is strongest.
+                for (QVariant &v : list)
+                    if (v.toMap()["ssid"] == f[0]) { QVariantMap n = v.toMap(); n["active"] = true; v = n; }
+            }
+            if (seen.contains(f[0])) continue;
             seen << f[0];
-            list << QVariantMap{{"ssid", f[0]}, {"signal", f[1].toInt()}, {"security", f[2]}, {"active", f[3] == "*"}};
+            list << QVariantMap{{"ssid", f[0]}, {"signal", signal}, {"security", f[2]}, {"active", f[3] == "*"}};
+        }
+        for (QVariant &v : list) {
+            QVariantMap n = v.toMap();
+            const QVariantMap b = bands.value(n["ssid"].toString());
+            const int a = b.value("5 GHz", -1).toInt(), bg = b.value("2.4 GHz", -1).toInt();
+            n["band"] = a >= 0 && (a >= 50 || a >= bg) ? "a" : bg >= 0 ? "bg" : "";
+            QStringList shown;   // "5 GHz 100% · 2.4 GHz 84% · 6 GHz 43%", the band it will use first
+            for (const QString &name : {QString("5 GHz"), QString("2.4 GHz"), QString("6 GHz")})
+                if (b.contains(name)) shown << name + " " + QString::number(b[name].toInt()) + "%";
+            if (n["band"] == "bg") shown.move(shown.indexOf(QRegularExpression("^2\\.4 GHz.*")), 0);
+            n["bands"] = shown.join("  ·  ");
+            n["uses"] = n["band"] == "a" ? "5 GHz" : n["band"] == "bg" ? "2.4 GHz" : "6 GHz";
+            v = n;
         }
         m_wifi = list;
-        m_wifiStatus = code != 0 ? "No Wi-Fi adapter found. Plug in a network cable, or use a USB Wi-Fi adapter."
-            : list.isEmpty() ? "No Wi-Fi networks found." : QString();
+        m_wifiLink = link;
+        if (rescan && m_wifiStatus == "Looking for Wi-Fi networks…")   // not a connect's message that came meanwhile
+            m_wifiStatus = code != 0 ? "No Wi-Fi adapter found. Plug in a network cable, or use a USB Wi-Fi adapter."
+                : list.isEmpty() ? "No Wi-Fi networks found." : QString();
         emit wifiChanged();
         p->deleteLater();
     });
-    p->start("nmcli", {"-t", "-f", "SSID,SIGNAL,SECURITY,IN-USE", "device", "wifi", "list", "--rescan", "yes"});
+    p->start("nmcli", {"-t", "-f", "SSID,SIGNAL,SECURITY,IN-USE,FREQ,RATE", "device", "wifi", "list",
+                       "--rescan", rescan ? "yes" : "no"});
 }
 
 void Backend::connectWifi(const QString &ssid, const QString &password) {
     m_wifiStatus = "Connecting to " + ssid + "…";
+    m_wifiErrors.clear();
     emit wifiChanged();
+    const QDateTime started = QDateTime::currentDateTime();
     auto *p = new QProcess(this);
     p->setProcessChannelMode(QProcess::MergedChannels);
-    connect(p, &QProcess::finished, this, [this, p, ssid](int code) {
+    connect(p, &QProcess::finished, this, [this, p, ssid, started](int code) {
         const QString out = QString::fromUtf8(p->readAll()).trimmed();
+        if (code != 0) showWifiLog(out, started);
+        // NetworkManager's words, with what they usually mean first.
+        const QString why = out.contains("Secrets were required") || out.contains("802.1X supplicant took too long")
+                ? "The password wasn't accepted (or the network didn't answer in time). "
+            : out.contains("No network with SSID") ? "The network isn't in range any more. "
+            : out.contains("timeout", Qt::CaseInsensitive) ? "The network didn't answer in time. " : QString();
         m_wifiStatus = code == 0 ? "Connected to " + ssid + "."
-                                 : "Couldn't connect to " + ssid + ". " + out.section('\n', -1);
+                                 : "Couldn't connect to " + ssid + ". " + why + "\n" + out.section('\n', -2);
         emit wifiChanged();
         p->deleteLater();
         checkNetwork();
-        scanWifi();
+        scanWifi(false);   // the list as it is now, keeping the message above
     });
-    if (password.isEmpty()) {
-        p->start("nmcli", {"--wait", "30", "device", "wifi", "connect", ssid});
-        return;
-    }
-    // The password goes to NetworkManager through a pipe (passwd-file /dev/stdin), not on a command line.
-    const QString script = R"(nmcli connection delete id "$1" >/dev/null 2>&1
-nmcli connection add type wifi con-name "$1" ifname '*' ssid "$1" wifi-sec.key-mgmt "$2" >/dev/null || exit
-{ printf '802-11-wireless-security.psk:'; cat; } | nmcli --wait 30 connection up id "$1" passwd-file /dev/stdin)";
-    const bool sae = [&] {
-        for (const QVariant &v : m_wifi) {
-            const QVariantMap n = v.toMap();
-            if (n["ssid"] == ssid) return n["security"].toString().contains("WPA3") && !n["security"].toString().contains("WPA2");
-        }
-        return false;
-    }();
-    p->start("bash", {"-c", script, "connect-wifi", ssid, sae ? "sae" : "wpa-psk"});
+    // A connection of its own, locked to the band scanWifi chose (none for a network seen only at 6 GHz). The password
+    // goes to NetworkManager through a pipe (passwd-file /dev/stdin), not on a command line.
+    // Deleting the connection in use takes the Wi-Fi down; bringing the new one up before that has finished failed
+    // with "The Wi-Fi network could not be found" (2026-12-15), so it waits, and a failed try rescans and tries again.
+    const QString script = R"(IFS= read -r password
+if nmcli -t -f NAME connection show | grep -Fxq -- "$1"; then
+  nmcli --wait 10 connection delete id "$1" >/dev/null 2>&1
+  for _ in 1 2 3 4 5; do nmcli -t -f TYPE,STATE device | grep -Eq '^wifi:(connected|deactivating)' || break; sleep 1; done
+fi
+nmcli connection add type wifi con-name "$1" ifname '*' ssid "$1" ${3:+802-11-wireless.band "$3"} \
+  ${2:+wifi-sec.key-mgmt "$2"} >/dev/null || exit
+for try in 1 2; do
+  if [[ -n $2 ]]; then
+    printf '802-11-wireless-security.psk:%s\n' "$password" | nmcli --wait 30 connection up id "$1" passwd-file /dev/stdin && exit 0
+  else
+    nmcli --wait 30 connection up id "$1" && exit 0
+  fi
+  (( try == 2 )) && exit 1
+  echo "Trying again after a new scan."
+  nmcli device wifi rescan >/dev/null 2>&1
+  sleep 5
+done)";
+    QVariantMap net;
+    for (const QVariant &v : m_wifi)
+        if (v.toMap()["ssid"] == ssid) net = v.toMap();
+    const QString security = net["security"].toString();
+    const bool sae = security.contains("WPA3") && !security.contains("WPA2");
+    const QString keyMgmt = password.isEmpty() ? QString() : sae ? "sae" : "wpa-psk";
+    p->start("bash", {"-c", script, "connect-wifi", ssid, keyMgmt, net["band"].toString()});
     p->write(password.toUtf8() + "\n");
     p->closeWriteChannel();
+}
+
+// After a failed connect: nmcli's own output, then what NetworkManager, wpa_supplicant and the Wi-Fi driver logged
+// during the attempt, for the page to show (selectable, so it can be copied into a report).
+void Backend::showWifiLog(const QString &nmcli, const QDateTime &since) {
+    m_wifiErrors = "nmcli:\n" + nmcli;
+    emit wifiChanged();
+    auto *j = new QProcess(this);
+    connect(j, &QProcess::finished, this, [this, j, nmcli] {
+        QStringList lines;
+        for (const QString &line : QString::fromUtf8(j->readAllStandardOutput()).split('\n', Qt::SkipEmptyParts))
+            if (!line.contains("audit: op=\"statistics\"")) lines << line;
+        if (lines.size() > 80) lines = lines.mid(lines.size() - 80);
+        m_wifiErrors = "nmcli:\n" + nmcli + (lines.isEmpty() ? QString() : "\n\nLog:\n" + lines.join('\n'));
+        emit wifiChanged();
+        j->deleteLater();
+    });
+    // The units' messages and the kernel's (journalctl ANDs -k with -u, so two calls), merged in time order.
+    const QString script = R"(f=(--no-pager -q -o short-iso-precise --since "$1")
+{ journalctl "${f[@]}" -u NetworkManager -u wpa_supplicant --grep "$2"; journalctl "${f[@]}" -k --grep "$2"; } | sort -s -k1,1)";
+    j->start("bash", {"-c", script, "wifi-log", since.addSecs(-2).toString("yyyy-MM-dd HH:mm:ss"),
+                      "wl|wifi|wpa|supplicant|ath1|auth|assoc|dhcp|fail|error|warn|reason|timeout|secret"});
 }
 
 void Backend::loadDisks() {

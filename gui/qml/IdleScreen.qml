@@ -14,7 +14,7 @@ Rectangle {
         font.pointSize: theme.normal
         text: backend.state === "running" ? "Installing · " + Math.round(backend.progress * 100) + "%"
             : backend.state === "done" ? "Installed · press a key"
-            : backend.state === "failed" ? "The install stopped · press a key" : "Install Arch Linux · press a key"
+            : backend.state === "failed" ? "The install stopped · press a key" : "Install bootaarch · press a key"
         x: idle.width / 2; y: idle.height / 2
     }
     Timer {

@@ -13,11 +13,24 @@ ColumnLayout {
     property alias input: input
     spacing: 2
     Label { id: caption; color: theme.dim }
-    TextField {
-        id: input
+    RowLayout {
+        spacing: 8
         Layout.fillWidth: true
-        echoMode: field.secret ? TextInput.Password : TextInput.Normal
-        inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+        TextField {
+            id: input
+            Layout.fillWidth: true
+            echoMode: field.secret && !reveal.checked ? TextInput.Password : TextInput.Normal
+            inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+        }
+        // A secret can be shown, to check what was typed (no one else reads this screen during an install).
+        Btn {
+            id: reveal
+            visible: field.secret
+            checkable: true
+            focusPolicy: Qt.NoFocus
+            text: checked ? "Hide" : "Show"
+            Layout.alignment: Qt.AlignVCenter
+        }
     }
     Label {
         text: field.problem

@@ -1,0 +1,22 @@
+#!/bin/bash
+# Gets the live system's clock right before anything uses HTTPS. These laptops' hardware clock reads 1970 to Linux
+# (the Qualcomm RTC keeps its offset where the live kernel doesn't look), so the clock starts at the image's build
+# date instead, and a certificate issued since then looks "not yet valid" (curl error 60): the installers then said
+# "Not connected" over a working Wi-Fi (2026-12-15).
+# First NTP (systemd-timesyncd), for up to 5 seconds; if that doesn't answer (blocked, or not yet), the Date header of
+# the package server's plain-HTTP reply, which is good to a second. Prints what it did on stderr. Run as root.
+set -u
+synced() { [[ $(timedatectl show -p NTPSynchronized --value 2>/dev/null) == yes ]]; }
+mark=/run/bootaarch-clock-set
+synced && exit 0
+[[ -e $mark ]] && exit 0
+timedatectl set-ntp true 2>/dev/null
+for _ in 1 2 3 4 5; do synced && exit 0; sleep 1; done
+date=$(curl -sI --max-time 5 http://pkgs.omarchy.org/ 2>/dev/null | tr -d '\r' | sed -n 's/^[Dd]ate: //p' | head -1)
+if [[ -n $date ]] && date -u -s "$date" >/dev/null 2>&1; then
+  touch "$mark"
+  echo "Set the clock from the package server: $(date -u '+%F %H:%M UTC')." >&2
+  exit 0
+fi
+echo "Couldn't set the clock (no NTP or HTTP answer); it says $(date -u '+%F %H:%M UTC')." >&2
+exit 1
