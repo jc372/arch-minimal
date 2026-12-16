@@ -4,7 +4,7 @@ a minimal Arch Linux ARM (aarch64) installer for Snapdragon laptops, with KDE Pl
 
 Formerly arch-minimal; old links redirect here.
 
-It uses [Omarchy’s](https://github.com/basecamp/omarchy) Snapdragon kernel, device trees, firmware and
+It uses [Omarchy’s](https://github.com/omacom/omarchy) Snapdragon kernel, device trees, firmware and
 hardware support packages, while KDE Plasma, the base system and most applications come from the
 Arch Linux ARM repositories, downloaded from Arch Linux ARM’s own mirrors. Only what Arch Linux ARM doesn’t package
 comes from Omarchy’s servers. Omarchy’s tested snapshot of Arch Linux ARM remains an opt-in choice, for when a newer

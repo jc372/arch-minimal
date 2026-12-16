@@ -63,5 +63,6 @@ source archives made available alongside the ISO.
 - [ ] Publish corresponding source for the shipped `linux-omarchy`, `linux-omarchy-dtbs` and `systemd-stub-omarchy`
       versions and fill those rows in `compliance/source-inventory.tsv`.
 - [ ] Populate Arch Linux ARM copyleft package source rows (`--release` names any that remain PENDING).
-- [ ] Retire legacy `arch-minimal` download names (SourceForge) in favour of bootaarch-branded hosting.
+- [ ] Retire legacy `arch-minimal` download names (SourceForge) in favour of bootaarch-branded hosting; see
+      [release-hosting.md](release-hosting.md) and `tools/publish-release.sh`.
 - [ ] Confirm with Omarchy whether third-party distributions are welcome to use their repositories/mirrors.
