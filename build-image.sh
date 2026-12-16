@@ -38,8 +38,8 @@ ROOT=$BUILD/root
 BUILD_DATE=${BOOTAARCH_BUILD_DATE:-$(date +%Y%m%d)}
 [[ $BUILD_DATE =~ ^[0-9]{8}$ ]] || { echo "Invalid build date" >&2; exit 1; }
 IMAGE=$BUILD/bootaarch-$BUILD_DATE.iso
-# Keep the label within Joliet's 16-character limit and use it for the kernel command line too.
-LABEL=BAARCH_$BUILD_DATE
+# At most 11 characters: a stick written as FAT32 (Rufus "ISO image" mode) cuts a longer label, and the boot can't find it.
+LABEL=BA_$BUILD_DATE
 
 # The live system: enough to connect, partition, encrypt and pacstrap, nothing more.
 PACKAGES=(
