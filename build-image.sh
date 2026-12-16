@@ -57,14 +57,8 @@ step() { [[ -t 1 ]] && stty opost onlcr 2>/dev/null; printf '\n\033[1m== %s\033[
 die()  { printf 'build-image.sh: %s\n' "$*" >&2; exit 1; }
 # Runs a command as root inside a user namespace: files it makes belong to root in the image.
 as_root() { unshare --map-auto --map-root-user "$@"; }
-# Offline commands need neither the host's DNS nor a mount in the host namespace.
-# arch-chroot requires a mountpoint; bind the build root to itself privately.
-in_root() {
-  unshare --map-auto --map-root-user --mount --propagation private -- bash -ec '
-    mount --bind "$1" "$1"
-    exec arch-chroot -r "$@"
-  ' _ "$ROOT" "$@"
-}
+# arch-chroot -N makes its own user, mount and pid namespaces; the "not a mountpoint" and resolv.conf warnings are harmless.
+in_root() { arch-chroot -N "$ROOT" "$@"; }
 # pacstrap -M everywhere: without it, pacstrap copies the build computer's own /etc/pacman.d/mirrorlist into the live
 # system, over the one written below (until 2026-12-16 every ISO carried its builder's mirror).
 # pacstrap -N exits 0 even when pacman fails (arch-install-scripts 31: the failure ends a process inside unshare and
