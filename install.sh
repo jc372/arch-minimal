@@ -523,7 +523,10 @@ plan_pacman -Sy
 # ── 4. Your laptop ─────────────────────────────────────────────────────────────────────────────────────────────
 
 step "4. Your laptop"
-FIRMWARE_NAME="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null) $(cat /sys/class/dmi/id/product_name 2>/dev/null)"
+# ARM firmware tables need not expose DMI (VirtualBox included). Missing identity
+# is not an install failure: model-specific settings are optional.
+FIRMWARE_NAME="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true) $(cat /sys/class/dmi/id/product_name 2>/dev/null || true)"
+[[ $FIRMWARE_NAME == ' ' ]] && FIRMWARE_NAME=''
 # The live boot image installed this laptop's device tree if it has one: then the kernel sees a Qualcomm board.
 SNAPDRAGON=no
 grep -qa 'qcom,' /sys/firmware/devicetree/base/compatible 2>/dev/null && SNAPDRAGON=yes

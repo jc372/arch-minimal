@@ -20,8 +20,8 @@
 #       Nothing goes into /usr/lib/firmware itself, so the installer still sees which firmware the installed system
 #       needs, and installs those packages from [omarchy] (install.sh, step 4).
 #
-#   tools/model-firmware.sh early ROOT DTBS_LIST DEST
-#       The ADSP firmware each laptop's device tree needs before USB-C works, as plain files with SHA256SUMS in
+#   tools/model-firmware.sh early ROOT FIRMWARE_REPORT DEST
+#       The ADSP firmware not included by mkinitcpio, as plain files with SHA256SUMS in
 #       DEST (the ISO's arch/aarch64/qcom-firmware): the boot image copies the one laptop's files from there before
 #       it looks for the stick (files/qcom/qcom_early_startup.hook, Omarchy's design). Too big for the boot image.
 set -Eeuo pipefail
@@ -96,26 +96,38 @@ EOF
 }
 
 early() {
-  local root=$1 dtbs=$2 dest=$3 name s n=0
+  local root=$1 report=$2 dest=$3 name s status
+  local n=0 embedded=0 missing=0
+  [[ -s $report ]] || die "mkinitcpio did not produce its required firmware report"
   mkdir -p "$dest"
   : >"$dest/SHA256SUMS"
-  while IFS= read -r name; do
-    [[ -n $name ]] || continue
+  while IFS=$'\t' read -r status name; do
+    [[ -n $name && $name != /* && $name != *../* ]] || die "invalid firmware report entry"
+    case $status in
+      initramfs) embedded=$((embedded + 1)); continue ;;
+      external) ;;
+      *) die "invalid firmware report status: $status" ;;
+    esac
     for s in '' .xz .zst; do
-      [[ -f $root/usr/lib/firmware/$name$s ]] && continue 2   # linux-firmware has it: the boot image carries it
-      if [[ -f $root/usr/lib/bootaarch/firmware/$name$s ]]; then
+      if [[ -s $root/usr/lib/bootaarch/firmware/$name$s ]]; then
         install -Dm0644 "$root/usr/lib/bootaarch/firmware/$name$s" "$dest/$name$s"
         (cd "$dest" && sha256sum "$name$s" >>SHA256SUMS)
         n=$((n + 1))
         continue 2
       fi
     done
-  done < <(arch-chroot -N "$root" python3 /usr/lib/initcpio/qcom-early-firmware.py --required "$dtbs")
-  printf '  ADSP firmware for the early USB-C start: %d files, %s\n' "$n" "$(du -sh "$dest" | cut -f1)"
+    printf '  WARNING: Qualcomm early firmware not available in initramfs or on ISO: %s\n' "$name" >&2
+    missing=$((missing + 1))
+  done <"$report"
+  if (( n > 0 )); then
+    (cd "$dest" && sha256sum --quiet -c SHA256SUMS) || die "staged firmware verification failed"
+  fi
+  printf '  ADSP firmware coverage: %d in initramfs, %d on ISO (%s), %d unavailable\n' \
+    "$embedded" "$n" "$(du -sh "$dest" | cut -f1)" "$missing"
 }
 
 case ${1:-} in
   stage) (( $# == 4 )) || die "usage: stage ROOT PACMAN_CONF CACHE"; stage "$2" "$3" "$4" ;;
-  early) (( $# == 4 )) || die "usage: early ROOT DTBS_LIST DEST"; early "$2" "$3" "$4" ;;
+  early) (( $# == 4 )) || die "usage: early ROOT FIRMWARE_REPORT DEST"; early "$2" "$3" "$4" ;;
   *) die "usage: model-firmware.sh stage|early ..." ;;
 esac

@@ -12,8 +12,7 @@ builds. Keep your locally generated image for your own use.
 
 Use **Windows 11 on Arm**, an internet connection, and WSL 2. The builder imports **Arch Linux ARM** into
 WSL, so you do not need to install Ubuntu or find Arch Linux ARM in the Microsoft Store. If Windows is
-running in a VM, its host must expose nested virtualization for WSL 2. The end-to-end Windows build is
-pending its first hardware test.
+running in a VM, its host must expose nested virtualization for WSL 2. A Windows build has produced an ISO successfully in WSL; booting and the revised Windows transfer still need hardware validation.
 
 ### Install WSL 2
 
@@ -48,9 +47,30 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-windows.ps1
 
 The script downloads the roughly 830 MB Arch Linux ARM filesystem from an Arch Linux ARM mirror and
 verifies it before import. The build downloads the bootaarch and Jigs source from GitHub, then gets Linux
-packages and firmware from Arch Linux ARM and Omarchy. It verifies the finished ISO and copies it to
-Windows. Add `-Channel rc` to the last PowerShell command to select Omarchy RC, or
+packages and firmware from Arch Linux ARM and Omarchy. It verifies the finished ISO in WSL, then copies it using
+Windows-native file I/O and verifies SHA-256 again before publishing the ISO. If the transfer fails, the verified
+source remains inside WSL. Add `-Channel rc` to the last PowerShell command to select Omarchy RC, or
 `-OutputDirectory 'D:\ISOs'` to choose a different output folder.
+
+Run the same commands again to update an existing build. The script reuses the
+`bootaarch-build` WSL distro, updates both source checkouts, and repacks the existing
+live system with the current installer and boot image. Downloaded package and
+firmware caches are kept; the Arch Linux ARM filesystem is downloaded and imported
+only when the dedicated distro does not exist. A failed WSL listing stops the build.
+
+For another VirtualBox test, keep the existing VM and attach the newly verified
+ISO to its optical drive. Check the ISO before starting it:
+
+```powershell
+Get-FileHash .\bootaarch-20261216.iso -Algorithm SHA256
+Get-Content .\bootaarch-20261216.iso.sha256
+```
+
+Use the filename from your build. The two hashes must match. If an install stops,
+save `/tmp/bootaarch-install.log` before restarting: the live system's temporary log
+is lost on shutdown. An ARM VM may have no DMI identity; the installer continues
+with general settings in that case. Qualcomm firmware warnings concern Snapdragon
+hardware and do not by themselves diagnose a VM install failure.
 
 ### Build manually
 

@@ -35,9 +35,11 @@ for argument in "$@"; do
 done
 BUILD=$here/build
 ROOT=$BUILD/root
-IMAGE=$BUILD/bootaarch-$(date +%Y%m%d).iso
-# The ISO's volume label, which the boot options name so the live system finds its own ISO: unique per build day.
-LABEL=BOOTAARCH_$(date +%Y%m%d)
+BUILD_DATE=${BOOTAARCH_BUILD_DATE:-$(date +%Y%m%d)}
+[[ $BUILD_DATE =~ ^[0-9]{8}$ ]] || { echo "Invalid build date" >&2; exit 1; }
+IMAGE=$BUILD/bootaarch-$BUILD_DATE.iso
+# Keep the label within Joliet's 16-character limit and use it for the kernel command line too.
+LABEL=BAARCH_$BUILD_DATE
 
 # The live system: enough to connect, partition, encrypt and pacstrap, nothing more.
 PACKAGES=(
@@ -46,7 +48,7 @@ PACKAGES=(
   linux-firmware linux-firmware-qcom ath12k-board-fallback
   dtc arch-install-scripts dosfstools btrfs-progs cryptsetup e2fsprogs efibootmgr
   networkmanager iw curl less nano 7zip
-  mkinitcpio-archiso squashfs-tools
+  mkinitcpio-archiso squashfs-tools pv
 )
 
 say()  { printf '%s\n' "$*"; }
@@ -54,13 +56,21 @@ step() { printf '\n\033[1m━━ %s\033[0m\n' "$*"; }
 die()  { printf 'build-image.sh: %s\n' "$*" >&2; exit 1; }
 # Runs a command as root inside a user namespace: files it makes belong to root in the image.
 as_root() { unshare --map-auto --map-root-user "$@"; }
+# Offline commands need neither the host's DNS nor a mount in the host namespace.
+# arch-chroot requires a mountpoint; bind the build root to itself privately.
+in_root() {
+  unshare --map-auto --map-root-user --mount --propagation private -- bash -ec '
+    mount --bind "$1" "$1"
+    exec arch-chroot -r "$@"
+  ' _ "$ROOT" "$@"
+}
 # pacstrap -M everywhere: without it, pacstrap copies the build computer's own /etc/pacman.d/mirrorlist into the live
 # system, over the one written below (until 2026-12-16 every ISO carried its builder's mirror).
 # pacstrap -N exits 0 even when pacman fails (arch-install-scripts 31: the failure ends a process inside unshare and
 # pacstrap's own last command is an rm), which once left the graphical installer out of an ISO. So check the result.
 live_has() {
   local missing
-  missing=$(pacman --dbpath "$ROOT/var/lib/pacman" -T "$@") ||
+  missing=$(pacman --config "$BUILD/pacman.conf" --dbpath "$ROOT/var/lib/pacman" -T "$@") ||
     die "the live system lacks $(echo $missing): pacstrap failed above"
 }
 
@@ -181,7 +191,7 @@ tar -C "$here" --exclude=./build --exclude=./.git --exclude=./gui/packaging/src 
 installer_pkg=$(echo "$here"/build/packages/bootaarch-installer-*.pkg.tar.zst)
 pacstrap -N -M -C "$BUILD/pacman.conf" -U "$ROOT" "$installer_pkg"
 # The very build just made, with its dependencies (the live system is reused, so an older one could be there).
-live_has "$(pacman -Qp "$installer_pkg" | tr ' ' =)" qt6-declarative inter-font
+live_has "$(pacman --config "$BUILD/pacman.conf" -Qp "$installer_pkg" | tr ' ' =)" qt6-declarative inter-font
 # The Jigs package the installer adds to the new system (tools/build-jigs.sh made it).
 "$here/tools/build-jigs.sh" >/dev/null 2>"$here/build/jigs-build.log"
 as_root install -Dm644 -t "$ROOT/root/bootaarch/packages" "$here"/build/packages/jigs-*.pkg.tar.zst
@@ -205,13 +215,13 @@ shopt -u nullglob
 a16=$q/glymur-asus-zenbook-a16-ux3607oa.dtb
 if [[ -e $a16 ]]; then
   as_root install -m0755 "$here/models/asus-zenbook-a16/etc/kernel/zenbook-a16-ssd-gen3" "$ROOT/usr/local/bin/"
-  arch-chroot -N "$ROOT" /usr/local/bin/zenbook-a16-ssd-gen3 "${a16#"$ROOT"}" /boot/bootaarch-a16-ssd-gen3.dtb
+  in_root /usr/local/bin/zenbook-a16-ssd-gen3 "${a16#"$ROOT"}" /boot/bootaarch-a16-ssd-gen3.dtb
   dtbs=("${dtbs[@]/#"$a16"/$ROOT/boot/bootaarch-a16-ssd-gen3.dtb}")
 fi
 # Use the same Vivobook S15 audio overlay as the installed system.
 s15=$q/x1p42100-asus-vivobook-s15.dtb
 if [[ -e $s15 ]]; then
-  arch-chroot -N "$ROOT" /bin/bash /root/bootaarch/files/vivobook-s15-audio/apply \
+  in_root /bin/bash /root/bootaarch/files/vivobook-s15-audio/apply \
     "${s15#"$ROOT"}" /boot/bootaarch-vivobook-s15-audio.dtb
   dtbs=("${dtbs[@]/#"$s15"/$ROOT/boot/bootaarch-vivobook-s15-audio.dtb}")
 fi
@@ -246,7 +256,9 @@ COMPRESSION_OPTIONS=(-T0 -19)
 EOF
 as_root cp "$BUILD/mkinitcpio-live.conf" "$ROOT/etc/mkinitcpio-live.conf"
 kver=$(basename "$(ls -d "$ROOT"/usr/lib/modules/*/ | head -1)")
-arch-chroot -N "$ROOT" env OMARCHY_QCOM_DTBS_FILE=/etc/bootaarch-live-dtbs.list \
+as_root rm -f "$ROOT/etc/bootaarch-early-firmware.tsv"
+in_root env OMARCHY_QCOM_DTBS_FILE=/etc/bootaarch-live-dtbs.list \
+  BOOTAARCH_QCOM_FIRMWARE_REPORT=/etc/bootaarch-early-firmware.tsv \
   mkinitcpio -c /etc/mkinitcpio-live.conf -k "$kver" -g /boot/initramfs-live.img
 kernel=$ROOT/boot/vmlinuz-linux-omarchy
 [[ -s $ROOT/usr/lib/modules/$kver/vmlinuz.efi ]] && kernel=$ROOT/usr/lib/modules/$kver/vmlinuz.efi
@@ -284,6 +296,9 @@ step "ISO $IMAGE"
 ISO=$BUILD/iso
 rm -rf "$ISO" "$BUILD/efiboot.img"
 mkdir -p "$ISO/arch/aarch64" "$ISO/EFI/BOOT"
+# Stage and verify exactly the firmware not included by mkinitcpio.
+"$here/tools/model-firmware.sh" early "$ROOT" "$ROOT/etc/bootaarch-early-firmware.tsv" "$ISO/arch/aarch64/qcom-firmware"
+as_root rm -f "$ROOT/etc/bootaarch-early-firmware.tsv"
 # The live system, compressed; its boot folder's initramfs is already in the boot image. mksquashfs comes from the
 # live system itself (squashfs-tools), so building needs no package on this computer beyond those checked above.
 mksquashfs=(mksquashfs)
@@ -291,23 +306,26 @@ command -v mksquashfs >/dev/null || mksquashfs=("$ROOT/usr/lib/ld-linux-aarch64.
 as_root "${mksquashfs[@]}" "$ROOT" "$ISO/arch/aarch64/airootfs.sfs" -noappend -comp zstd -Xcompression-level 15 -b 1M \
   -e boot/initramfs-live.img -quiet
 (cd "$ISO/arch/aarch64" && sha512sum airootfs.sfs >airootfs.sha512)
-# Each laptop's ADSP firmware, which the boot image copies before it looks for the stick (USB-C on X1 laptops).
-"$here/tools/model-firmware.sh" early "$ROOT" /etc/bootaarch-live-dtbs.list "$ISO/arch/aarch64/qcom-firmware"
 cp "$BUILD/BOOTAA64.EFI" "$ISO/EFI/BOOT/BOOTAA64.EFI"
 # The EFI partition: just big enough for the boot image, plus room for FAT's own tables.
 efi_kib=$(( $(stat -c %s "$BUILD/BOOTAA64.EFI") / 1024 + 8192 ))
 mkfs.fat -F 32 -n BOOTAA_EFI -C "$BUILD/efiboot.img" "$efi_kib" >/dev/null
 mmd -i "$BUILD/efiboot.img" ::/EFI ::/EFI/BOOT
 mcopy -i "$BUILD/efiboot.img" "$BUILD/BOOTAA64.EFI" ::/EFI/BOOT/BOOTAA64.EFI
-rm -f "$IMAGE"
+# Never publish a partial ISO or a stale checksum.
+partial=$IMAGE.partial
+rm -f "$partial"
 # Arch's archiso layout for a UEFI-only ISO: the EFI partition appended after the ISO file system, listed in a GPT for
 # a USB stick and as the El Torito EFI boot image for a CD drive.
 xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames -joliet -joliet-long -rational-rock \
   -volid "$LABEL" -appid "bootaarch live system" -publisher "bootaarch" \
   -partition_offset 16 -append_partition 2 C12A7328-F81F-11D2-BA4B-00A0C93EC93B "$BUILD/efiboot.img" \
   -appended_part_as_gpt -e --interval:appended_partition_2:all:: -no-emul-boot \
-  -output "$IMAGE" "$ISO" 2>&1 | grep -vE '^xorriso : (UPDATE|NOTE)' | sed 's/^/  /' || true
-[[ -s $IMAGE ]] || die "xorriso made no ISO"
+  -output "$partial" "$ISO" 2>&1 | sed -e '/^xorriso : \(UPDATE\|NOTE\)/d' -e 's/^/  /'
+[[ -s $partial ]] || die "xorriso made no ISO"
+# Confirm the new image is readable before replacing any prior build.
+xorriso -indev "$partial" -toc >/dev/null 2>&1 || die "xorriso could not read the new ISO"
+mv -f -- "$partial" "$IMAGE"
 rm -rf "$ISO" "$BUILD/efiboot.img"
 (cd "$BUILD" && sha256sum "$(basename "$IMAGE")" >"$(basename "$IMAGE").sha256")
 say "  $(du -h --apparent-size "$IMAGE" | cut -f1), label $LABEL, sha256 in $(basename "$IMAGE").sha256"
