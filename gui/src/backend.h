@@ -78,6 +78,7 @@ signals:
 
 private:
     void showWifiLog(const QString &nmcli, const QDateTime &since);
+    static QString describe(const QString &line);
     void readOutput();
     void handleLine(const QString &line);
     void finished(int code);

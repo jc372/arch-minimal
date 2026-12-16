@@ -399,8 +399,29 @@ void Backend::handleLine(const QString &line) {
             m_count = installed ? QString("%1 of %2 packages installed").arg(installed).arg(total)
                                 : QString("%1 of %2 packages downloaded").arg(downloaded).arg(total);
     }
-    m_detail = line.trimmed().left(140);
+    m_detail = describe(line.trimmed()).left(140);
     emit progressChanged();
+}
+
+// A line of the install as the window shows it. pacman's "installing linux-omarchy..." read as if the window were
+// installing Omarchy (2026-12-16): a package line names the package as one, and says where Omarchy's come from.
+QString Backend::describe(const QString &line) {
+    static const QRegularExpression package(
+        "^(?:\\(\\s*\\d+/\\d+\\) )?(installing|upgrading|reinstalling) ([^\\s.][^\\s]*?)(?:\\.\\.\\.)?$");
+    // " qt6-base-6.8.3-1-aarch64 downloading...": the name, then pacman's version, release and architecture.
+    static const QRegularExpression download(
+        "^(\\S+)-[^-\\s]+-[^-\\s]+-(?:aarch64|x86_64|any)(?:\\.pkg\\.tar\\.\\w+)? downloading\\.\\.\\.$");
+    QString verb, name;
+    if (const auto m = package.match(line); m.hasMatch()) {
+        verb = m.captured(1) == "upgrading" ? "Updating" : "Installing";
+        name = m.captured(2);
+    } else if (const auto m = download.match(line); m.hasMatch()) {
+        verb = "Downloading";
+        name = m.captured(1);
+    } else {
+        return line;
+    }
+    return QString("%1 package %2%3").arg(verb, name, name.contains("omarchy") ? " (from Omarchy's repo)" : "");
 }
 
 void Backend::finished(int code) {

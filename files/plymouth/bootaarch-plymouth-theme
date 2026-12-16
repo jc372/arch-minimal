@@ -1,0 +1,20 @@
+#!/bin/bash
+# Makes the bootaarch Plymouth theme: Plymouth's bgrt (the firmware's logo where it gives one, a spinner, the disk
+# passphrase prompt) with its own images folder, a copy of the spinner theme's images without watermark.png. Arch's
+# plymouth package ships its logo as that watermark, and bgrt draws it at the bottom of every boot (2026-12-16).
+# Run by install.sh and, after every plymouth update, by the pacman hook 85-bootaarch-plymouth.hook (before
+# mkinitcpio's, which puts the theme into the boot image).
+set -euo pipefail
+themes=/usr/share/plymouth/themes
+[[ -f $themes/bgrt/bgrt.plymouth && -d $themes/spinner ]] || { echo "bootaarch-plymouth-theme: plymouth's bgrt or spinner theme is missing" >&2; exit 1; }
+dir=$themes/bootaarch
+tmp=$(mktemp -d "$themes/.bootaarch.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+find "$themes/spinner" -maxdepth 1 -type f -name '*.png' ! -name 'watermark.png' -exec cp -t "$tmp" {} +
+sed -e '/^Name\[/d' -e '/^Description\[/d' -e 's/^Name=.*/Name=bootaarch/' -e 's/^Description=.*/Description=bgrt without a distribution logo/' \
+    -e "s|^ImageDir=.*|ImageDir=$dir|" "$themes/bgrt/bgrt.plymouth" >"$tmp/bootaarch.plymouth"
+grep -q "^ImageDir=$dir$" "$tmp/bootaarch.plymouth"
+chmod 755 "$tmp"; chmod 644 "$tmp"/*
+rm -rf "$dir"
+mv "$tmp" "$dir"
+trap - EXIT

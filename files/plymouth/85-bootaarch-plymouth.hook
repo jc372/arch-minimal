@@ -1,0 +1,12 @@
+# Written by bootaarch's install.sh: remakes the bootaarch Plymouth theme from plymouth's own files after each plymouth
+# update, before mkinitcpio's hook (90-) builds the boot image with it.
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Target = plymouth
+
+[Action]
+Description = Updating the bootaarch boot splash...
+When = PostTransaction
+Exec = /usr/local/lib/bootaarch/bootaarch-plymouth-theme

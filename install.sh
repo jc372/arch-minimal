@@ -1251,10 +1251,14 @@ else
   chroot_run passwd "$NEW_USER"
 fi
 chroot_run passwd -l root
-# Plymouth's Breeze theme, as KDE draws it, for the passphrase prompt (set before step 11 builds the boot image).
-# bgrt: the laptop maker's logo from the firmware (where it gives one) and a spinner, with no distribution's name
-# (breeze-plymouth's splash carries the name its packager built in: "Arch Linux ARM").
-chroot_run plymouth-set-default-theme bgrt
+# The boot splash and passphrase prompt (set before step 11 builds the boot image): bootaarch, Plymouth's bgrt (the
+# laptop maker's logo from the firmware, where it gives one, and a spinner) without the Arch logo the plymouth package
+# ships as its watermark. Neither breeze-plymouth ("Arch Linux ARM" built into its splash) nor bgrt as it comes.
+# files/plymouth/: the theme's maker, and a pacman hook that remakes it after each plymouth update.
+run install -Dm755 "$here/files/plymouth/bootaarch-plymouth-theme" "$TARGET/usr/local/lib/bootaarch/bootaarch-plymouth-theme"
+run install -Dm644 "$here/files/plymouth/85-bootaarch-plymouth.hook" "$TARGET/etc/pacman.d/hooks/85-bootaarch-plymouth.hook"
+chroot_run /usr/local/lib/bootaarch/bootaarch-plymouth-theme
+chroot_run plymouth-set-default-theme bootaarch
 
 step "11. Boot image and Limine"
 [[ $SNAPDRAGON == yes && $MODEL == none ]] && chroot_run /usr/local/bin/bootaarch-uki-conf
