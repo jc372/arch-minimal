@@ -77,7 +77,7 @@ $linuxBootstrap = (Invoke-Wsl ($guest + @('wslpath', '-u', $bootstrap)) | Out-St
 $image = $null
 $expected = $null
 # Let wsl.exe write straight to the console: piping it through PowerShell garbled the text and staircased the lines.
-$buildArgs = $guest + @('/bin/bash', $linuxBootstrap, $Channel, '--build-only') | ForEach-Object { '"' + $_ + '"' }
+$buildArgs = $guest + @('/bin/bash', $linuxBootstrap, $Channel, '--build-only') | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
 $run = Start-Process -FilePath wsl.exe -ArgumentList $buildArgs -NoNewWindow -Wait -PassThru
 if ($run.ExitCode -ne 0) { throw "The build failed (exit code $($run.ExitCode)). Review the output above." }
 $result = (Invoke-Wsl ($guest + @('/bin/cat', '/home/builder/bootaarch/build/last-image')) | Out-String) -replace '\x00', ''
