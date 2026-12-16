@@ -128,7 +128,7 @@ Everything runs as a normal user (QEMU with KVM):
     python3 test/vm-test.py replace   # then reinstall over that install (DELETE); install, unlock, log in
     python3 test/vm-test.py erase     # then erase that disk (DELETE and its name); install, unlock, log in
     python3 test/vm-test.py gui       # the same through the graphical installer: keys and clicks, screenshots
-    bash test/update-image.sh         # a new ISO with this checkout's installer, reusing the downloaded live system
+    bash test/update-image.sh         # a new ISO with this checkout's installer, reusing an existing local build root
 
 `test/verify-disk.sh` records a checksum of every partition before a test and checks them after. The VM's serial
 console goes to `build/test/<test>.log`.

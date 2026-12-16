@@ -4,6 +4,10 @@ a minimal Arch Linux ARM (aarch64) installer for Snapdragon laptops, with KDE Pl
 
 Formerly arch-minimal; old links redirect here.
 
+bootaarch releases the source and tools to build your own installer ISO. Redistribution rights for
+some of the OEM firmware used in the image remain unverified, so the project is switching to local
+builds. [Build the ISO](#build-the-iso) before following the installation steps.
+
 It uses [Omarchy’s](https://github.com/basecamp/omarchy) Snapdragon kernel, device trees, firmware and
 hardware support packages, while KDE Plasma, the base system and most applications come from the
 Arch Linux ARM repositories, downloaded from Arch Linux ARM’s own mirrors. Only what Arch Linux ARM doesn’t package
@@ -52,19 +56,9 @@ If Windows won't shrink the volume enough, stop and review
 [Microsoft's guide to shrinking a volume](https://learn.microsoft.com/en-us/windows-server/storage/disk-management/shrink-a-basic-volume)
 before making any other changes.
 
-### Download and verify the ISO
+### Prepare the installer ISO
 
-[Download the latest ISO](https://sourceforge.net/projects/arch-minimal-snapdragon/files/latest/download)
-or select a [dated release and its SHA-256 checksum](https://sourceforge.net/projects/arch-minimal-snapdragon/files/).
-For the 2026-12-13 release, download the
-[ISO](https://sourceforge.net/projects/arch-minimal-snapdragon/files/12-13-2026/arch-minimal-20261213.iso/download)
-and [checksum](https://sourceforge.net/projects/arch-minimal-snapdragon/files/12-13-2026/arch-minimal-20261213.iso.sha256/download)
-into the same directory and verify the image before writing it to USB.
-
-```sh
-sha256sum -c arch-minimal-20261213.iso.sha256
-# Expected SHA-256: 772af509afee5ee6efebc31f968f9f7a795192565327f54ac6f062f7f51baf57
-```
+Follow [Build the ISO](#build-the-iso) to create and verify your image. Use that ISO in the next step.
 
 ### Boot the installer
 
@@ -173,14 +167,56 @@ and expected and observed behavior. For installer failures, copy `/tmp/bootaarch
 live system before rebooting. For runtime failures, include `uname -r` and relevant kernel log entries.
 Remove personal information and credentials before posting.
 
-## Build and test
+## Build the ISO
 
-Run `bash build-image.sh stable` or `bash build-image.sh rc` as a regular user. The build expects an
-[jigs](https://github.com/thinhammer/jigs) checkout alongside this repository and writes
-`build/bootaarch-<date>.iso`.
+bootaarch publishes source and build tools because redistribution rights for some of the OEM firmware
+in the ISO remain unverified. Your build downloads packages directly from Arch Linux ARM and Omarchy.
+Keep the generated image for your own use.
 
-See the [technical reference](docs/installation.md) for disk handling, text-mode dry runs, ISO boot flow,
-Snapdragon firmware overrides and QEMU/KVM tests.
+### Windows 11 on Arm
+
+Install WSL 2 if needed. Run the installation command in an administrator PowerShell and restart if
+Windows prompts you:
+
+```powershell
+wsl --install --no-distribution
+```
+
+In a regular PowerShell window, download and run the builder:
+
+```powershell
+curl.exe -fL -o build-windows.ps1 https://raw.githubusercontent.com/thinhammer/bootaarch/main/build-windows.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build-windows.ps1
+```
+
+The script downloads the Arch Linux ARM filesystem, checks its SHA-256, and imports it as a dedicated
+WSL 2 instance named `bootaarch-build`. It builds in the Linux filesystem and copies the verified ISO
+and checksum to `Downloads\bootaarch`. Use `-Channel rc` to select Omarchy RC. Windows on x64 requires
+a separate AArch64 build environment. When Windows itself runs in a VM, the host must expose nested
+virtualization for WSL 2. The end-to-end Windows build is pending its first hardware test.
+
+[Microsoft's WSL installation guide](https://learn.microsoft.com/windows/wsl/install) ·
+[Importing a custom WSL distribution](https://learn.microsoft.com/windows/wsl/use-custom-distro)
+
+### AArch64 Linux
+
+Run the build as a regular user on Arch Linux ARM with working user namespaces and an internet
+connection. The builder uses Arch's `pacstrap`, `arch-chroot` and `makepkg`.
+
+```sh
+sudo pacman -Syu --needed base-devel git cmake qt6-base qt6-declarative arch-install-scripts \
+  systemd-ukify dosfstools mtools libisoburn squashfs-tools curl openssh polkit python
+git clone https://github.com/thinhammer/bootaarch.git
+git clone https://github.com/thinhammer/jigs.git
+cd bootaarch
+bash build-image.sh stable
+```
+
+The build writes an ISO and its SHA-256 checksum to `build/`. Use `rc` in place of `stable` if you
+want to build with Omarchy's release candidate channel.
+
+See the [technical reference](docs/installation.md) for disk handling, text-mode dry runs, ISO boot
+flow, Snapdragon firmware overrides and QEMU/KVM tests.
 
 ## Acknowledgments
 
