@@ -1,0 +1,29 @@
+# Corresponding-source locations for copyleft-licensed packages shipped in a bootaarch ISO.
+#
+# Format (tab-separated): pkgname<TAB>pkgver_or_*<TAB>source_url<TAB>note
+#   pkgname   package name as installed (see build/compliance/licenses/packages.tsv)
+#   pkgver    the exact package version, or * to match every version
+#   source_url  direct URL to the corresponding source for that exact binary (tarball, or a version-pinned
+#             commit/tag archive). Must respond to an HTTP request; "PENDING" blocks --release.
+#   note      who verified it, why the URL matches the distributed binary
+#
+# Exact-version rows win over * rows. build-image.sh joins installed packages against this file into
+# build/compliance/SOURCE_INVENTORY.tsv; every package whose declared license is copyleft (GPL/LGPL/AGPL/MPL/
+# CDDL/EPL/EUPL/OSL) must end up with a non-PENDING source_url or tools/compliance-check.sh --release fails.
+#
+# Where the packages come from:
+#   Arch Linux ARM (core, extra, alarm): source and build recipes are published in Arch Linux ARM's package build
+#     tree (https://github.com/archlinuxarm/PKGBUILDs) and each PKGBUILD's source=() entries. Add one row per
+#     copyleft package per version, pinned to the exact source tarball the package was built from. The release
+#     gate will list any copyleft package that is still PENDING.
+#   Omarchy [omarchy]: kernel and device trees (linux-omarchy, linux-omarchy-dtbs) and systemd-stub-omarchy are
+#     rebuilt by Omarchy; their corresponding source must be published (or a mirror arranged) for the exact
+#     version shipped in the ISO. Confirm Omarchy's published kernel build recipe/source location before the
+#     first public release; these rows stay PENDING until then.
+#   This repository's own packages (e.g. packages/fastrpc-reclaim-dkms, KDE installer, Jigs) are built from
+#     source in this repository at the recorded commit; their source URL can point to a tagged archive.
+#
+# pkgname<TAB>pkgver<TAB>source_url<TAB>note
+linux-omarchy	*	PENDING	Omarchy kernel package: publish corresponding source for the exact shipped version before public release (verify Omarchy's kernel build recipe/source location)
+linux-omarchy-dtbs	*	PENDING	Kept with the linux-omarchy source record once that is published
+systemd-stub-omarchy	*	PENDING	systemd-stub build shipped by Omarchy: publish matching systemd source/build recipe before public release

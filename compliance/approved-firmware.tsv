@@ -1,0 +1,20 @@
+# Approved OEM firmware packages for public bootaarch releases.
+#
+# Format (tab-separated): pkgsha256<TAB>pkgname<TAB>pkgver<TAB>approved
+# A package is redistributable in a public release only when a row with the exact sha256 of the package archive
+# has the fourth field exactly "approved". Everything else (absent, different sha256, other status text) is
+# refused by tools/model-firmware.sh when BOOTAARCH_RELEASE=1 and by tools/compliance-check.sh --release.
+#
+# Columns:
+#   pkgsha256  sha256 of the .pkg.tar.zst as downloaded from Omarchy's [omarchy] repository
+#   pkgname    package name (e.g. qcom-firmware-<folder>)
+#   pkgver     package version
+#   approved   "approved" once the package's own license/redistribution terms have been reviewed, including the
+#              license documents it carries (they are extracted into firmware-licenses/ and shipped in the ISO)
+#
+# This file ships empty on purpose: no firmware package has been cleared yet.
+# To review the current packages of a build:
+#   BOOTAARCH_PRINT_APPROVAL_ROWS=1 bash build-image.sh   (prints ready-to-paste rows with status PENDING-REVIEW;
+#   paste them here and change the last field to "approved" only after checking each package's license terms)
+# Do not approve a package merely because its comment says only its maker may distribute it; record who allowed
+# redistribution and where, in the commit message that adds the row.
