@@ -60,3 +60,24 @@ point at `downloads.thinhammer.com` once the first release is live there.
 R2 storage is cheap (around $0.015/GB/month at current pricing, with a 10 GB free tier); download egress is free.
 Files over 512 MB (every ISO) are served from the bucket directly rather than Cloudflare's edge cache, still without
 egress charges. A handful of 4 GB ISOs retained costs cents per month.
+
+
+## Omarchy mirror (open packages only)
+
+`tools/mirror-omarchy.sh` publishes the openly licensed `[omarchy]` packages bootaarch needs to
+`$R2_REMOTE/$MIRROR_PREFIX/<channel>/aarch64` (default `r2:thinhammer-downloads/mirror/omarchy/`):
+
+- packages and their `.sig` files, byte-identical to upstream, verified against Omarchy's keyring (`gpgv`) and the
+  db's sha256/size
+- a filtered `omarchy.db`/`omarchy.db.tar.gz` with only the mirrored packages (unsigned; clients keep
+  `SigLevel = Required DatabaseOptional`)
+- `SHA256SUMS`, `PROVENANCE.txt` (versions, licences, sha256, recipe commit), `SOURCES.txt` (corresponding-source
+  references), `MIRROR-README.txt`
+
+Default set: `linux-omarchy`, `linux-omarchy-dtbs`, `systemd-stub-omarchy`, `omarchy-keyring` (~198 MB). Packages
+whose `.PKGINFO` declares `LicenseRef-*` (all `*-firmware` packages) are refused. The first run is live at
+https://downloads.thinhammer.com/mirror/omarchy/stable/aarch64/ (recipes commit 11bcb2b5). Before offering the
+kernel binaries as a complete GPL distribution, publish their source archives next to them and update `SOURCES.txt`.
+
+Wiring the ISO to prefer the mirror (second fallback Server still Omarchy) comes after a pacman test against this
+URL; see `pacman.conf` / `install.sh`.
