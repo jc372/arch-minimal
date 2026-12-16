@@ -1,6 +1,6 @@
 # bootaarch
 
-a minimal Arch Linux ARM (aarch64) installer for Snapdragon laptops, with KDE Plasma
+bootaarch is an independent installer for Snapdragon laptops that sets up a minimal system based on Arch Linux ARM (aarch64) with KDE Plasma.
 
 Formerly arch-minimal; old links redirect here.
 
