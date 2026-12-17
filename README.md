@@ -320,10 +320,10 @@ and firmware packages. Avoid partial upgrades such as running `pacman -Sy` follo
 
 ## Hardware validation
 
-| Model | SoC | Verified on 2026-12-13 |
+| Model | SoC | Verified |
 |---|---|---|
-| ASUS Zenbook A16 (UX3607OA) | Snapdragon X2 Elite | Graphical install alongside Windows, partition replacement, boot and Plasma login |
-| ASUS Vivobook S15 (S5507QA) | Snapdragon X Plus (X1P-42-100) | ISO install, boot, audio and battery reporting |
+| ASUS Zenbook A16 (UX3607OA) | Snapdragon X2 Elite | 2026-12-13: graphical install alongside Windows, partition replacement, boot and Plasma login. 2026-12-16: USB boot and install from an ISO built on Windows |
+| ASUS Vivobook S15 (S5507QA) | Snapdragon X Plus (X1P-42-100) | 2026-12-13: ISO install, boot, audio and battery reporting |
 
 Other models with a device tree in `linux-omarchy` use the generic configuration unless a
 [model profile](models/) exists. They remain unverified here.

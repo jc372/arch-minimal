@@ -14,7 +14,7 @@ leaves out serial numbers, addresses and names), check what it found, and open t
 
 | Laptop | SoC | Boot | Display | Sound | Battery | Wi-Fi | Bluetooth | Webcam | Suspend | Ext. display | Last tested |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| [ASUS Zenbook A16 (UX3607OA)](#asus-zenbook-a16-ux3607oa) | X2 Elite | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ⚠️ | ➖ | 2026-12-13 |
+| [ASUS Zenbook A16 (UX3607OA)](#asus-zenbook-a16-ux3607oa) | X2 Elite | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | ⚠️ | ➖ | 2026-12-16 |
 | [ASUS Vivobook S15 (S5507QA)](#asus-vivobook-s15-s5507qa) | X Plus (X1P-42-100) | ✅ | ✅ | ✅ | ✅ | ➖ | ➖ | ➖ | ➖ | ➖ | 2026-12-13 |
 
 ## Details
@@ -25,6 +25,7 @@ leaves out serial numbers, addresses and names), check what it found, and open t
 - **Ran:** arch-minimal ISO 2026-12-13, `linux-omarchy`, KDE Plasma (Wayland)
 - **Tested by:** [@jc372](https://github.com/jc372) on 2026-12-13: graphical install alongside Windows, replacing an
   existing installation's partitions, boot and Plasma login.
+- **Also ran:** bootaarch ISO 2026-12-16, built on Windows: booted from USB and installed ([@jc372](https://github.com/jc372)).
 - **Notes:**
   - The SSD can freeze at PCIe Gen4. bootaarch's device tree limits the link to Gen3.
   - Suspend and resume can fail now and then.
