@@ -12,7 +12,7 @@ builds. Keep your locally generated image for your own use.
 
 Use **Windows 11 on Arm**, an internet connection, and WSL 2. The builder imports **Arch Linux ARM** into
 WSL, so you do not need to install Ubuntu or find Arch Linux ARM in the Microsoft Store. If Windows is
-running in a VM, its host must expose nested virtualization for WSL 2. A Windows build has produced an ISO successfully in WSL; booting and the revised Windows transfer still need hardware validation.
+running in a VM, its host must expose nested virtualization for WSL 2. The one-script Windows build, including the copy of the ISO to Windows, has run on Windows 11 on Arm.
 
 ### Install WSL 2
 
@@ -51,6 +51,9 @@ packages and firmware from Arch Linux ARM and Omarchy. It verifies the finished 
 Windows-native file I/O and verifies SHA-256 again before publishing the ISO. If the transfer fails, the verified
 source remains inside WSL. Add `-Channel rc` to the last PowerShell command to select Omarchy RC, or
 `-OutputDirectory 'D:\ISOs'` to choose a different output folder.
+
+The first build takes a while: it includes about 1 GB of laptop firmware, with each download shown. Compiling the
+graphical installer and Jigs prints nothing for a few minutes, and so does checking and copying the finished ISO.
 
 Run the same commands again to update an existing build. The script reuses the
 `bootaarch-build` WSL distro, updates both source checkouts, and repacks the existing
@@ -177,8 +180,12 @@ Get-Item -LiteralPath (Join-Path $output $iso.Name)
 
 Download the Windows ARM64 version of [Rufus](https://rufus.ie/en/). Select the verified
 `bootaarch-YYYYMMDD.iso` from `Downloads\bootaarch` and the USB stick you want to overwrite. If Rufus
-offers a choice, select **DD Image mode**. Then follow
+offers a choice, select **DD Image mode**, which writes the image as it is. Then follow
 [Install alongside Windows](#install-alongside-windows).
+
+If the boot stops at a `#` prompt saying a `/dev/disk/by-label/BA_...` device did not show up, run `blkid`. If the
+stick is listed with another label, write it again in DD Image mode. If it isn't listed, try another USB port, or turn
+a USB-C plug over.
 
 [Microsoft's WSL installation guide](https://learn.microsoft.com/windows/wsl/install) ·
 [Importing a custom WSL distribution](https://learn.microsoft.com/windows/wsl/use-custom-distro)

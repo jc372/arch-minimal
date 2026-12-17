@@ -42,7 +42,8 @@ bootaarch never puts a boot loader on Windows' EFI partition, which Omarchy may 
 ## ISO architecture and installer interfaces
 
 One ISO for both uses, like Arch Linux's own. In a virtual machine, start it from the CD drive (Virtual Machine Manager:
-"Local install media"). For a laptop, write it to a USB stick with any image writer (dd, GNOME Disks, balenaEtcher).
+"Local install media"). For a laptop, write it to a USB stick with an image writer that copies it as is (dd, GNOME Disks, balenaEtcher, or Rufus in
+DD Image mode). The live system finds its stick by the ISO's label, `BA_YYYYMMDD`.
 
 The build needs no root and no containers. Packages go into a folder through pacstrap's unshare mode, which becomes
 the live system: a squashfs with this repo in `/root/bootaarch`, found at boot by Arch Linux's archiso initramfs hook,
